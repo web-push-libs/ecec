@@ -160,7 +160,8 @@ test_base64url_decode(void) {
                requiredBinaryLen, t.base64, t.paddingPolicy,
                t.requiredBinaryLen);
 
-    uint8_t* binary = calloc(requiredBinaryLen, sizeof(uint8_t));
+    size_t scratchLen = requiredBinaryLen ? requiredBinaryLen : 1;
+    uint8_t* binary = calloc(scratchLen, sizeof(uint8_t));
     ece_assert(binary, "Failed to allocate buffer for `%s` with padding %d",
                t.base64, t.paddingPolicy);
 
@@ -169,9 +170,11 @@ test_base64url_decode(void) {
     ece_assert(binaryLen == t.binaryLen,
                "Got length %zu for `%s` with padding %d; want %zu", binaryLen,
                t.base64, t.paddingPolicy, t.binaryLen);
-    ece_assert(!memcmp(binary, t.binary, binaryLen),
-               "Wrong output for `%s` with padding %d", t.base64,
-               t.paddingPolicy);
+    if (t.binaryLen != 0) {
+      ece_assert(!memcmp(binary, t.binary, t.binaryLen),
+                 "Wrong output for `%s` with padding %d", t.base64,
+                 t.paddingPolicy);
+    }
 
     free(binary);
   }
