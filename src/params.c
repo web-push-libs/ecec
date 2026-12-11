@@ -41,22 +41,18 @@ ece_read_uint32_be(const uint8_t* bytes) {
 // pair. "=" separates the name and value.
 typedef struct ece_header_pairs_s {
   struct ece_header_pairs_s* next;
-  // The name and value are pointers into the backing header value; the parser
-  // doesn't allocate new strings. Freeing the backing string will invalidate
-  // all `name` and `value` references. Also, because these are not true C
-  // strings, it's important to use them with functions that take a length, like
-  // `strncmp`. Functions that assume a NUL-terminated string will read until
-  // the end of the backing string.
+  // `name` and `value` are substrings that point into the backing header value,
+  // and so must not outlive it. They're also not null-terminated, and so must
+  // only be used with string functions that take a length.
   const char* name;
   const char* value;
   size_t nameLen;
   size_t valueLen;
 } ece_header_pairs_t;
 
-// Initializes a name-value pair node at the head of the pair list. `head` may
-// be `NULL`.
+// Allocates and returns a new head for the list. The old head may be `NULL`.
 static ece_header_pairs_t*
-ece_header_pairs_alloc(ece_header_pairs_t* head) {
+ece_header_pairs_prepend(ece_header_pairs_t* head) {
   ece_header_pairs_t* pairs = malloc(sizeof(ece_header_pairs_t));
   if (!pairs) {
     return NULL;
@@ -69,21 +65,24 @@ ece_header_pairs_alloc(ece_header_pairs_t* head) {
   return pairs;
 }
 
-// Indicates whether a name-value pair node matches the `name`.
+// Indicates whether a name-value pair has the given `name`.
 static inline bool
-ece_header_pairs_has_name(ece_header_pairs_t* pair, const char* name) {
-  return !strncmp(pair->name, name, pair->nameLen);
+ece_header_pairs_has_name(const ece_header_pairs_t* pair, const char* name) {
+  return pair->nameLen == strlen(name) &&
+         !memcmp(pair->name, name, pair->nameLen);
 }
 
-// Indicates whether a name-value pair node matches the `value`.
+// Indicates whether two name-value pairs have the same value.
 static inline bool
-ece_header_pairs_has_value(ece_header_pairs_t* pair, const char* value) {
-  return !strncmp(pair->value, value, pair->valueLen);
+ece_header_pairs_values_match(const ece_header_pairs_t* pair,
+                              const ece_header_pairs_t* other) {
+  return pair->valueLen == other->valueLen &&
+         !memcmp(pair->value, other->value, pair->valueLen);
 }
 
-// Copies a pair node's value into a C string.
+// Copies a pair's value into a C string.
 static char*
-ece_header_pairs_value_to_str(ece_header_pairs_t* pair) {
+ece_header_pairs_value_to_str(const ece_header_pairs_t* pair) {
   char* value = malloc(pair->valueLen + 1);
   if (!value) {
     return NULL;
@@ -93,7 +92,7 @@ ece_header_pairs_value_to_str(ece_header_pairs_t* pair) {
   return value;
 }
 
-// Frees a name-value pair list and all its nodes.
+// Frees a name-value pair list and all the pairs it contains.
 static void
 ece_header_pairs_free(ece_header_pairs_t* pairs) {
   ece_header_pairs_t* pair = pairs;
@@ -207,7 +206,8 @@ ece_header_parse(ece_header_parser_t* parser, const char* input) {
       return true;
     }
     if (ece_header_is_valid_pair_name(*input)) {
-      ece_header_pairs_t* pair = ece_header_pairs_alloc(parser->params->pairs);
+      ece_header_pairs_t* pair =
+        ece_header_pairs_prepend(parser->params->pairs);
       if (!pair) {
         break;
       }
@@ -397,7 +397,7 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
 
   ece_header_params_t* encryptionParams = NULL;
   ece_header_params_t* cryptoKeyParams = NULL;
-  char* keyId = NULL;
+  const ece_header_pairs_t* keyIdPair = NULL;
   uint32_t rsValue = 0;
   size_t decodedSaltLen = 0;
   size_t decodedKeyLen = 0;
@@ -414,15 +414,11 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
     if (ece_header_pairs_has_name(pair, "keyid")) {
       // The key ID is optional, and is used to identify the public key in the
       // `Crypto-Key` header if multiple encryption keys are specified.
-      if (keyId) {
+      if (keyIdPair) {
         err = ECE_ERROR_INVALID_ENCRYPTION_HEADER;
         goto end;
       }
-      keyId = ece_header_pairs_value_to_str(pair);
-      if (!keyId) {
-        err = ECE_ERROR_OUT_OF_MEMORY;
-        goto end;
-      }
+      keyIdPair = pair;
       continue;
     }
     if (ece_header_pairs_has_name(pair, "rs")) {
@@ -478,7 +474,7 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
     goto end;
   }
   ece_header_params_t* cryptoKeyParam = cryptoKeyParams;
-  if (keyId) {
+  if (keyIdPair) {
     // If the sender specified a key ID in the `Encryption` header, find the
     // matching parameter in the `Crypto-Key` header. Otherwise, we assume
     // there's only one key, and use the first one we see.
@@ -489,7 +485,7 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
         if (!ece_header_pairs_has_name(pair, "keyid")) {
           continue;
         }
-        keyIdMatches = ece_header_pairs_has_value(pair, keyId);
+        keyIdMatches = ece_header_pairs_values_match(pair, keyIdPair);
         if (keyIdMatches) {
           break;
         }
@@ -524,7 +520,6 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
 end:
   ece_header_params_free(encryptionParams);
   ece_header_params_free(cryptoKeyParams);
-  free(keyId);
   return err;
 }
 
