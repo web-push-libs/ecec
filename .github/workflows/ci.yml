@@ -1,0 +1,71 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }} / ${{ matrix.build-type }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        build-type: [Debug, Release]
+        include:
+          - compiler: gcc
+            build-type: Debug
+            coverage: true
+    env:
+      CC: ${{ matrix.compiler }}
+      BUILD_TYPE: ${{ matrix.build-type }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libssl-dev valgrind lcov
+
+      - name: Configure
+        env:
+          COVERAGE_ENABLED: ${{ matrix.coverage }}
+        run: |
+          if [[ "$COVERAGE_ENABLED" == 'true' ]]; then
+            export COVERAGE=1
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+
+      - name: Run tests
+        run: cmake --build build --target check --parallel
+
+      - name: Run Valgrind
+        run: valgrind --leak-check=full --error-exitcode=1 ./build/ece-test
+
+      - name: Generate coverage report
+        if: matrix.coverage
+        run: |
+          lcov --capture --directory build --include "$PWD/src/*" --output-file build/coverage.info
+          genhtml build/coverage.info --output-directory build/coverage-html
+          {
+            echo '### Library coverage (GCC / Debug)'
+            echo
+            echo '```text'
+            lcov --summary build/coverage.info 2>&1
+            echo '```'
+            echo
+            echo 'Download the `coverage-html` artifact and open `index.html` for the per-file report.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload HTML coverage report
+        if: matrix.coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: build/coverage-html/
+          if-no-files-found: error

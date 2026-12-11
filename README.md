@@ -1,8 +1,7 @@
 # ecec
 
 ![GitHub version](https://badge.fury.io/gh/web-push-libs%2Fecec.svg)
-[![Build Status](https://travis-ci.org/web-push-libs/ecec.svg?branch=master)](https://travis-ci.org/web-push-libs/ecec)
-[![Coverage](https://img.shields.io/codecov/c/github/web-push-libs/ecec/master.svg)](https://codecov.io/github/web-push-libs/ecec)
+[![CI](https://github.com/web-push-libs/ecec/actions/workflows/ci.yml/badge.svg)](https://github.com/web-push-libs/ecec/actions/workflows/ci.yml)
 
 **ecec** is a C implementation of [HTTP Encrypted Content-Encoding](https://tools.ietf.org/html/rfc8188). It's a port of the reference [JavaScript implementation](https://github.com/martinthomson/encrypted-content-encoding).
 
@@ -334,16 +333,22 @@ free(plaintext);
 
 ### macOS and \*nix
 
-OpenSSL 1.1.0 is new, and backward-incompatible with 1.0.x. If your package manager ([MacPorts](https://www.macports.org/), [Homebrew](https://brew.sh/), [APT](https://help.ubuntu.com/community/AptGet/Howto), [DNF](https://dnf.readthedocs.io/en/latest/), [yum](http://yum.baseurl.org/)) doesn't have 1.1.0 yet, you'll need to compile it yourself. **ecec** does this to run its tests on [Travis CI](https://docs.travis-ci.com/user/ci-environment/); please see `.travis/install.sh` for the commands.
+Install the OpenSSL development libraries with your package manager ([MacPorts](https://www.macports.org/), [Homebrew](https://brew.sh/), [APT](https://help.ubuntu.com/community/AptGet/Howto), [DNF](https://dnf.readthedocs.io/en/latest/), [yum](http://yum.baseurl.org/)), or build OpenSSL from source.
 
-In particular, you'll need to set the `OPENSSL_ROOT_DIR` cache entry for CMake to find your compiled version. To build the library:
+To build the library:
 
 ```shell
 > mkdir build
 > cd build
-> cmake -DOPENSSL_ROOT_DIR=/usr/local ..
+> cmake ..
 > make
 ```
+
+> [!TIP]
+> If CMake can't find your OpenSSL installation, set the `OPENSSL_ROOT_DIR` variable explicitly:
+> ```shell
+> cmake -DOPENSSL_ROOT_DIR=/path/to/openssl ..
+> ```
 
 To build the decryption tool:
 
