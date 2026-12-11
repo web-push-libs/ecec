@@ -328,8 +328,8 @@ free(plaintext);
 ### Dependencies
 
 * [OpenSSL](https://www.openssl.org/) 1.1.0 or higher
-* [CMake](https://cmake.org/) 3.10 or higher
-* A C99-capable compiler, like [Clang](https://clang.llvm.org/) 3.4, [GCC](https://gcc.gnu.org/) 4.6, or [Visual Studio](https://www.visualstudio.com/vs/community/) 2015
+* [CMake](https://cmake.org/) 3.18 or higher
+* A C99-capable compiler, like [Clang](https://clang.llvm.org/) 3.4, [GCC](https://gcc.gnu.org/) 4.6, or [Visual Studio](https://www.visualstudio.com/vs/community/) 2017 with the ["Desktop development with C++"](https://learn.microsoft.com/en-us/cpp/build/vscpp-step-0-installation) workload installed
 
 ### macOS and \*nix
 
@@ -338,57 +338,56 @@ Install the OpenSSL development libraries with your package manager ([MacPorts](
 To build the library:
 
 ```shell
-> mkdir build
-> cd build
-> cmake ..
-> make
+cmake -S . -B build
+cmake --build build
 ```
 
 > [!TIP]
 > If CMake can't find your OpenSSL installation, set the `OPENSSL_ROOT_DIR` variable explicitly:
 > ```shell
-> cmake -DOPENSSL_ROOT_DIR=/path/to/openssl ..
+> cmake -S . -B build -DOPENSSL_ROOT_DIR=/path/to/openssl
 > ```
 
-To build the decryption tool:
+To build and run the decryption tool:
 
 ```shell
-> make ece-decrypt
-> ./ece-decrypt
+cmake --build build --target ece-decrypt
+./build/ece-decrypt
 ```
 
 To run the tests:
 
 ```shell
-> make check
+cmake --build build --target check
 ```
 
 ### Windows
 
-[Shining Light](https://slproweb.com/products/Win32OpenSSL.html) provides OpenSSL binaries for Windows. The installer will ask if you want to copy the OpenSSL DLLs into the system directory, or the OpenSSL binaries directory. If you choose the binaries directory, you'll need to add it to your `Path`.
+[Shining Light](https://slproweb.com/products/Win32OpenSSL.html) provides OpenSSL binaries for Windows. Choose the "full" (_not the "light"_) edition for your architecture; you'll need the development headers and libraries to build **ecec**.
 
-To do so, right-click the Start button, navigate to "System" > "Advanced system settings" > "Environment Variables...", find `Path` under "System variables", click "Edit" > "New", and enter the directory name. This will be `C:\OpenSSL-Win64\bin` if you've installed the 64-bit version in the default location.
-
-You can then build the library like so:
+To build the library:
 
 ```powershell
-> mkdir build
-> cd build
-> cmake -G "Visual Studio 14 2015 Win64" -DOPENSSL_ROOT_DIR=C:\OpenSSL-Win64 ..
-> cmake --build . [--config Debug|Release]
+cmake -S . -B build -A x64 "-DOPENSSL_ROOT_DIR=$env:ProgramFiles\OpenSSL-Win64"
+cmake --build build --config Debug
 ```
 
-To build the decryption tool:
+> [!TIP]
+> Adjust `OPENSSL_ROOT_DIR` if you installed OpenSSL elsewhere. For an Arm build (requires CMake 4.1 or higher), use `-A ARM64` and `$env:ProgramFiles\OpenSSL-Win64-ARM"`. If you chose to install the OpenSSL DLLs in the OpenSSL `bin` directory, you'll also need to add that directory to your `Path` before running the tool or tests.
+>
+> With the default Visual Studio generator, `--config Debug` puts build products in `build\Debug`. For a release build, use `--config Release` and look in `build\Release`.
+
+To build and run the decryption tool:
 
 ```powershell
-> cmake --build . --target ece-decrypt [--config Debug|Release]
-> .\[Debug|Release]\ece-decrypt
+cmake --build build --config Debug --target ece-decrypt
+.\build\Debug\ece-decrypt.exe
 ```
 
 To run the tests:
 
 ```powershell
-> cmake --build . --target check [--config Debug|Release]
+cmake --build build --config Debug --target check
 ```
 
 ## What is encrypted content-coding?

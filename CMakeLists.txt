@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.18 FATAL_ERROR)
 project(ece VERSION 0.9.1 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
