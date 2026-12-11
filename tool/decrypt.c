@@ -17,16 +17,16 @@ main(int argc, char** argv) {
   uint8_t* plaintext = NULL;
 
   uint8_t authSecret[ECE_WEBPUSH_AUTH_SECRET_LENGTH];
-  if (!ece_base64url_decode(argv[1], strlen(argv[1]),
-                            ECE_BASE64URL_REJECT_PADDING, authSecret,
-                            ECE_WEBPUSH_AUTH_SECRET_LENGTH)) {
+  if (ece_base64url_decode(argv[1], strlen(argv[1]),
+                           ECE_BASE64URL_REJECT_PADDING, authSecret,
+                           sizeof(authSecret)) != sizeof(authSecret)) {
     fprintf(stderr, "Error: Failed to Base64url-decode auth secret\n");
     goto error;
   }
   uint8_t rawRecvPrivKey[ECE_WEBPUSH_PRIVATE_KEY_LENGTH];
-  if (!ece_base64url_decode(argv[2], strlen(argv[2]),
-                            ECE_BASE64URL_REJECT_PADDING, rawRecvPrivKey,
-                            ECE_WEBPUSH_PRIVATE_KEY_LENGTH)) {
+  if (ece_base64url_decode(argv[2], strlen(argv[2]),
+                           ECE_BASE64URL_REJECT_PADDING, rawRecvPrivKey,
+                           sizeof(rawRecvPrivKey)) != sizeof(rawRecvPrivKey)) {
     fprintf(stderr, "Error: Failed to Base64url-decode private key\n");
     goto error;
   }
