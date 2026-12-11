@@ -6,16 +6,21 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: ${{ matrix.compiler }} / ${{ matrix.build-type }}
-    runs-on: ubuntu-24.04
+  unix:
+    name: ${{ matrix.os }} / ${{ matrix.compiler }} / ${{ matrix.build-type }}
+    runs-on: ${{ matrix.os }}-latest
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu, macos]
         compiler: [gcc, clang]
         build-type: [Debug, Release]
+        exclude:
+          - os: macos
+            compiler: gcc
         include:
-          - compiler: gcc
+          - os: ubuntu
+            compiler: gcc
             build-type: Debug
             coverage: true
     env:
@@ -28,9 +33,16 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
+        if: matrix.os == 'ubuntu'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libssl-dev valgrind lcov
+          sudo apt-get install --yes --no-install-recommends valgrind lcov
+
+      - name: Find OpenSSL
+        if: matrix.os == 'macos'
+        run: |
+          openssl_root=$(brew --prefix openssl@3)
+          echo "OPENSSL_ROOT_DIR=$openssl_root" >> "$GITHUB_ENV"
 
       - name: Configure
         env:
@@ -45,6 +57,7 @@ jobs:
         run: cmake --build build --target check --parallel
 
       - name: Run Valgrind
+        if: matrix.os == 'ubuntu'
         run: valgrind --leak-check=full --error-exitcode=1 ./build/ece-test
 
       - name: Generate coverage report
@@ -69,3 +82,26 @@ jobs:
           name: coverage-html
           path: build/coverage-html/
           if-no-files-found: error
+
+  windows:
+    name: windows / ${{ matrix.build-type }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build-type: [Debug, Release]
+    env:
+      BUILD_TYPE: ${{ matrix.build-type }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 "-DOPENSSL_ROOT_DIR=$env:ProgramFiles\OpenSSL"
+
+      - name: Run tests
+        run: |
+          $env:Path = "$env:ProgramFiles\OpenSSL\bin;$env:Path"
+          cmake --build build --config $env:BUILD_TYPE --target check --parallel
