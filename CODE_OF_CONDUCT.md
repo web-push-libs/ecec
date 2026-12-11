@@ -40,7 +40,7 @@ Project maintainers who do not follow or enforce the Code of Conduct in good fai
 
 ## Project Maintainers
 
-* [Lina Cambridge](mailto:lina@mozilla.com)
+* [Lina Butler](https://github.com/linabutler)
 
 ## Attribution
 
