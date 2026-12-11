@@ -416,6 +416,30 @@ static webpush_aesgcm_extract_params_err_test_t
 };
 
 void
+test_aes128gcm_payload_extract_params_no_key_id(void) {
+  const uint8_t payload[ECE_AES128GCM_HEADER_LENGTH + 1] = {
+    [ECE_SALT_LENGTH + 3] = ECE_AES128GCM_MIN_RS,
+  };
+  const uint8_t* salt;
+  size_t saltLen;
+  const uint8_t* keyId;
+  size_t keyIdLen;
+  uint32_t rs;
+  const uint8_t* ciphertext;
+  size_t ciphertextLen;
+  int err = ece_aes128gcm_payload_extract_params(
+    payload, sizeof(payload), &salt, &saltLen, &keyId, &keyIdLen, &rs,
+    &ciphertext, &ciphertextLen);
+
+  ece_assert(err == ECE_OK, "Got %d extracting params without a key ID", err);
+  ece_assert(keyIdLen == 0, "Got key ID length %zu; want 0", keyIdLen);
+  ece_assert(keyId == NULL, "Got key ID pointer %p; want NULL",
+             (const void*) keyId);
+  ece_assert(ciphertext == &payload[ECE_AES128GCM_HEADER_LENGTH],
+             "Got unexpected ciphertext pointer %p", (const void*) ciphertext);
+}
+
+void
 test_webpush_aesgcm_headers_from_params(void) {
   size_t length = sizeof(webpush_aesgcm_from_params_tests) /
                   sizeof(webpush_aesgcm_from_params_test_t);

@@ -376,7 +376,7 @@ ece_aes128gcm_payload_extract_params(const uint8_t* payload, size_t payloadLen,
   }
 
   *salt = payload;
-  if (keyIdLen) {
+  if (*keyIdLen) {
     *keyId = &payload[ECE_AES128GCM_HEADER_LENGTH];
   } else {
     *keyId = NULL;

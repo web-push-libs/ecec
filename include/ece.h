@@ -468,20 +468,21 @@ ece_webpush_aesgcm_decrypt(const uint8_t* rawRecvPrivKey,
 
 /*!
  * Extracts "aes128gcm" decryption parameters from an encrypted payload.
- * `salt`, `keyId`, and `ciphertext` are pointers into `payload`, and must not
- * outlive it.
  *
  * \sa                       ece_aes128gcm_decrypt()
  *
  * \param payload[in]        The encrypted payload.
- * \param payloadLen[in]     The length of the encrypted payload.
- * \param salt[out]          The encryption salt.
- * \param saltLen[out]       The length of the salt.
- * \param keyId[out]         An identifier for the keying material.
- * \param keyIdLen[out]      The length of the key ID.
+ * \param payloadLen[in]     The length of the \p payload.
+ * \param salt[out]          The encryption salt. Must not outlive the
+ *                           \p payload.
+ * \param saltLen[out]       The length of the \p salt.
+ * \param keyId[out]         An identifier for the keying material, or `NULL`
+ *                           if the payload has no key ID. If not `NULL`,
+ *                           must not outlive the \p payload.
+ * \param keyIdLen[out]      The length of the \p keyId.
  * \param rs[out]            The record size.
- * \param ciphertext[out]    The ciphertext.
- * \param ciphertextLen[out] The length of the ciphertext.
+ * \param ciphertext[out]    The ciphertext. Must not outlive the \p payload.
+ * \param ciphertextLen[out] The length of the \p ciphertext.
  *
  * \return                   `ECE_OK` on success, or an error code if the
  *                           payload header is truncated or invalid.
