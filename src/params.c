@@ -80,18 +80,6 @@ ece_header_pairs_values_match(const ece_header_pairs_t* pair,
          !memcmp(pair->value, other->value, pair->valueLen);
 }
 
-// Copies a pair's value into a C string.
-static char*
-ece_header_pairs_value_to_str(const ece_header_pairs_t* pair) {
-  char* value = malloc(pair->valueLen + 1);
-  if (!value) {
-    return NULL;
-  }
-  strncpy(value, pair->value, pair->valueLen);
-  value[pair->valueLen] = '\0';
-  return value;
-}
-
 // Frees a name-value pair list and all the pairs it contains.
 static void
 ece_header_pairs_free(ece_header_pairs_t* pairs) {
@@ -427,17 +415,25 @@ ece_webpush_aesgcm_headers_extract_params(const char* cryptoKeyHeader,
         err = ECE_ERROR_INVALID_ENCRYPTION_HEADER;
         goto end;
       }
-      char* value = ece_header_pairs_value_to_str(pair);
-      if (!value) {
-        err = ECE_ERROR_OUT_OF_MEMORY;
-        goto end;
+      uint64_t value = 0;
+      for (size_t i = 0; i < pair->valueLen; i++) {
+        char c = pair->value[i];
+        if (c < '0' || c > '9') {
+          err = ECE_ERROR_INVALID_RS;
+          goto end;
+        }
+        value = value * 10 + (uint32_t) (c - '0');
+        // Leave room for the authentication tag in the record length.
+        if (value > UINT32_MAX - ECE_TAG_LENGTH) {
+          err = ECE_ERROR_INVALID_RS;
+          goto end;
+        }
       }
-      int result = sscanf(value, "%" SCNu32, &rsValue);
-      free(value);
-      if (result <= 0 || rsValue < ECE_AESGCM_MIN_RS) {
+      if (value < ECE_AESGCM_MIN_RS) {
         err = ECE_ERROR_INVALID_RS;
         goto end;
       }
+      rsValue = (uint32_t) value;
       continue;
     }
     if (ece_header_pairs_has_name(pair, "salt")) {
