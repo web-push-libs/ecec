@@ -268,7 +268,7 @@ vapid_import_private_key(const char* b64PrivKey) {
 }
 
 static EC_KEY*
-vapid_generate_keys() {
+vapid_generate_keys(void) {
   EC_KEY* key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
   if (!key) {
     return NULL;
