@@ -47,6 +47,12 @@ set_target_properties(vapid PROPERTIES EXCLUDE_FROM_ALL 1)
 target_include_directories(vapid PRIVATE tool)
 target_link_libraries(vapid PRIVATE ece)
 
+if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0")
+  # Silence deprecation warnings for OpenSSL 1.1.0 EC APIs in OpenSSL 3.0+.
+  target_compile_definitions(ece PRIVATE OPENSSL_API_COMPAT=0x10100000L)
+  target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L)
+endif()
+
 set(ECE_TEST_SOURCES
   test/decrypt/aes128gcm.c
   test/decrypt/aesgcm.c
