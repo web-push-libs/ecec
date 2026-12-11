@@ -18,6 +18,7 @@ main(void) {
   test_webpush_aesgcm_decrypt_err();
 
   test_webpush_aes128gcm_encrypt_ok();
+  test_webpush_aes128gcm_encrypt_invalid_salt();
   test_webpush_aes128gcm_encrypt_pad();
   test_webpush_aes128gcm_decrypt_ok();
   test_webpush_aes128gcm_decrypt_err();

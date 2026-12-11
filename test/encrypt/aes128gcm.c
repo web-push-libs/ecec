@@ -312,6 +312,27 @@ test_webpush_aes128gcm_encrypt_ok(void) {
 }
 
 void
+test_webpush_aes128gcm_encrypt_invalid_salt(void) {
+  const webpush_aes128gcm_encrypt_ok_test_t* t =
+    &webpush_aes128gcm_encrypt_ok_tests[0];
+  const uint8_t salt[ECE_SALT_LENGTH] = {1};
+  size_t payloadLen = t->maxPayloadLen;
+  uint8_t* payload = calloc(payloadLen, sizeof(uint8_t));
+
+  int err = ece_webpush_aes128gcm_encrypt_with_keys(
+    (const uint8_t*) t->senderPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+    (const uint8_t*) t->authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH, salt,
+    ECE_SALT_LENGTH - 1, (const uint8_t*) t->recvPubKey,
+    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, t->rs, t->padLen,
+    (const uint8_t*) t->plaintext, t->plaintextLen, payload, &payloadLen);
+  ece_assert(err == ECE_ERROR_INVALID_SALT, "Got %d for a short salt", err);
+  ece_assert(payload[0] == 0,
+             "Invalid salt changed the first header byte to %d", payload[0]);
+
+  free(payload);
+}
+
+void
 test_webpush_aes128gcm_encrypt_pad(void) {
   static const uint32_t maxRs = 128;
 

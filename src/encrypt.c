@@ -366,6 +366,9 @@ ece_webpush_aes128gcm_encrypt_plaintext(
   if (*payloadLen < headerLen) {
     return ECE_ERROR_OUT_OF_MEMORY;
   }
+  if (saltLen != ECE_SALT_LENGTH) {
+    return ECE_ERROR_INVALID_SALT;
+  }
 
   // Write the header.
   memcpy(payload, salt, ECE_SALT_LENGTH);

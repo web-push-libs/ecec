@@ -46,6 +46,9 @@ void
 test_webpush_aes128gcm_encrypt_ok(void);
 
 void
+test_webpush_aes128gcm_encrypt_invalid_salt(void);
+
+void
 test_webpush_aes128gcm_encrypt_pad(void);
 
 void
