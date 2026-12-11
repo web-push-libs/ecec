@@ -6,7 +6,7 @@
 #include <string.h>
 
 int
-main() {
+main(void) {
   test_webpush_aesgcm_headers_from_params();
   test_webpush_aesgcm_headers_extract_params_ok();
   test_webpush_aesgcm_headers_extract_params_err();
