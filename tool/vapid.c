@@ -12,6 +12,7 @@
 
 #define VAPID_HEADER "{\"alg\":\"ES256\",\"typ\":\"JWT\"}"
 #define VAPID_HEADER_LENGTH 27
+#define VAPID_ES256_COMPONENT_LENGTH 32
 
 static const char vapid_hex_table[] = "0123456789abcdef";
 
@@ -188,23 +189,28 @@ vapid_sign(EC_KEY* key, const void* sigBase, size_t sigBaseLen,
 
   // OpenSSL has an `ECDSA_sign` function that writes a DER-encoded ASN.1
   // structure. We use `ECDSA_do_sign` instead because we want to write
-  // `s` and `r` directly.
+  // `r` and `s` directly.
   sig = ECDSA_do_sign(digest, SHA256_DIGEST_LENGTH, key);
   if (!sig) {
     goto end;
   }
   ECDSA_SIG_get0(sig, &r, &s);
 
-  size_t rLen = (size_t) BN_num_bytes(r);
-  size_t sLen = (size_t) BN_num_bytes(s);
-  *sigLen = rLen + sLen;
-  rawSig = calloc(*sigLen, sizeof(uint8_t));
+  rawSig = malloc(2 * VAPID_ES256_COMPONENT_LENGTH);
   if (!rawSig) {
     goto end;
   }
 
-  BN_bn2bin(r, rawSig);
-  BN_bn2bin(s, &rawSig[rLen]);
+  // JWS encodes ES256 as two 32-byte, big-endian integers,
+  // left-padded with zeros.
+  if (BN_bn2binpad(r, rawSig, VAPID_ES256_COMPONENT_LENGTH) < 0 ||
+      BN_bn2binpad(s, &rawSig[VAPID_ES256_COMPONENT_LENGTH],
+                   VAPID_ES256_COMPONENT_LENGTH) < 0) {
+    free(rawSig);
+    rawSig = NULL;
+    goto end;
+  }
+  *sigLen = 2 * VAPID_ES256_COMPONENT_LENGTH;
 
 end:
   ECDSA_SIG_free(sig);
