@@ -3,8 +3,9 @@
 #include <inttypes.h>
 #include <string.h>
 
-void
-test_webpush_aes128gcm_e2e(void) {
+static void
+test_webpush_aes128gcm_round_trip(uint32_t rs, size_t padLen,
+                                  size_t expectedRecords) {
   uint8_t rawRecvPrivKey[ECE_WEBPUSH_PRIVATE_KEY_LENGTH];
   uint8_t rawRecvPubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
   uint8_t authSecret[ECE_WEBPUSH_AUTH_SECRET_LENGTH];
@@ -16,22 +17,18 @@ test_webpush_aes128gcm_e2e(void) {
   const void* input = "When I grow up, I want to be a watermelon";
   size_t inputLen = strlen(input);
 
-  size_t payloadLen = ece_aes128gcm_payload_max_length(4096, 0, inputLen);
-  ece_assert(payloadLen == 334, "Got %zu for payload max length; want 334",
-             payloadLen);
+  size_t payloadLen = ece_aes128gcm_payload_max_length(rs, padLen, inputLen);
+  size_t maxPayloadLen = payloadLen;
   uint8_t* payload = calloc(payloadLen, sizeof(uint8_t));
 
-  err = ece_webpush_aes128gcm_encrypt(rawRecvPubKey,
-                                      ECE_WEBPUSH_PUBLIC_KEY_LENGTH, authSecret,
-                                      ECE_WEBPUSH_AUTH_SECRET_LENGTH, 4096, 0,
-                                      input, inputLen, payload, &payloadLen);
+  err = ece_webpush_aes128gcm_encrypt(
+    rawRecvPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH, authSecret,
+    ECE_WEBPUSH_AUTH_SECRET_LENGTH, rs, padLen, input, inputLen, payload,
+    &payloadLen);
   ece_assert(!err, "Got %d encrypting plaintext", err);
-  ece_assert(payloadLen == 144, "Got %zu for payload length; want 144",
-             payloadLen);
 
   size_t plaintextLen = ece_aes128gcm_plaintext_max_length(payload, payloadLen);
-  ece_assert(plaintextLen == 42, "Got %zu for plaintext max length; want 42",
-             plaintextLen);
+  size_t maxPlaintextLen = plaintextLen;
   uint8_t* plaintext = calloc(plaintextLen, sizeof(uint8_t));
 
   err = ece_webpush_aes128gcm_decrypt(
@@ -44,8 +41,40 @@ test_webpush_aes128gcm_e2e(void) {
   ece_assert(!memcmp(plaintext, input, inputLen),
              "Got `%s` for plaintext; want `%s`", plaintext, input);
 
+  size_t expectedPlaintextLen =
+    inputLen + padLen + expectedRecords * ECE_AES128GCM_PAD_SIZE;
+  size_t expectedCiphertextLen =
+    expectedPlaintextLen + expectedRecords * ECE_TAG_LENGTH;
+  size_t expectedPayloadLen = ECE_AES128GCM_HEADER_LENGTH +
+                              ECE_WEBPUSH_PUBLIC_KEY_LENGTH +
+                              expectedCiphertextLen;
+  size_t expectedMaxPayloadLen = ECE_AES128GCM_HEADER_LENGTH +
+                                 ECE_AES128GCM_MAX_KEY_ID_LENGTH +
+                                 expectedCiphertextLen;
+  ece_assert(maxPayloadLen == expectedMaxPayloadLen,
+             "Got %zu for payload max length; want %zu", maxPayloadLen,
+             expectedMaxPayloadLen);
+  ece_assert(payloadLen == expectedPayloadLen,
+             "Got %zu for payload length; want %zu", payloadLen,
+             expectedPayloadLen);
+  ece_assert(maxPlaintextLen == expectedPlaintextLen,
+             "Got %zu for plaintext max length; want %zu", maxPlaintextLen,
+             expectedPlaintextLen);
+
   free(payload);
   free(plaintext);
+}
+
+void
+test_webpush_aes128gcm_round_trip_full(void) {
+  test_webpush_aes128gcm_round_trip(4096, 0, 1);
+}
+
+void
+test_webpush_aes128gcm_round_trip_partial(void) {
+  // The 41-byte plaintext equals `rs`, but the 44 bytes of plaintext and
+  // padding need one full 24-byte data block and one partial block.
+  test_webpush_aes128gcm_round_trip(41, 3, 2);
 }
 
 void

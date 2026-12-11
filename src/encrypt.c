@@ -84,17 +84,21 @@ ece_ciphertext_max_length(uint32_t rs, size_t padSize, size_t padLen,
   // The total number of encrypted records.
   assert(maxBlockLen >= 1);
   size_t numRecords = dataLen / maxBlockLen;
-  if (plaintextLen % rs || needsTrailer(rs, plaintextLen)) {
-    // If the plaintext length doesn't fall on a record boundary, or if
-    // we need to write an empty trailing record, allocate space to hold
-    // an extra padding delimiter and authentication tag.
+  if (dataLen % maxBlockLen) {
+    // Count the partial final record.
     numRecords++;
   }
   if (numRecords > (SIZE_MAX - dataLen) / overhead) {
     return 0;
   }
 
-  return dataLen + (overhead * numRecords);
+  size_t ciphertextLen = dataLen + overhead * numRecords;
+  if (!needsTrailer(rs, ciphertextLen)) {
+    return ciphertextLen;
+  }
+
+  // The empty trailing record contains only a delimiter and tag.
+  return ciphertextLen > SIZE_MAX - overhead ? 0 : ciphertextLen + overhead;
 }
 
 // Encrypts an "aes128gcm" block into `record`.

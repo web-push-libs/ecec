@@ -61,7 +61,10 @@ void
 test_webpush_aes128gcm_decrypt_err(void);
 
 void
-test_webpush_aes128gcm_e2e(void);
+test_webpush_aes128gcm_round_trip_full(void);
+
+void
+test_webpush_aes128gcm_round_trip_partial(void);
 
 void
 test_webpush_aesgcm_e2e(void);

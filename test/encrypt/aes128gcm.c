@@ -266,7 +266,7 @@ static webpush_aes128gcm_encrypt_ok_test_t
       .plaintext = "Push the button, Frank!",
       .plaintextLen = 23,
       .padLen = 31,
-      .maxPayloadLen = 1265,
+      .maxPayloadLen = 1248,
       .payloadLen = 1058,
       .rs = 18,
     },

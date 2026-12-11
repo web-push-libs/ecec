@@ -24,7 +24,8 @@ main(void) {
   test_aes128gcm_decrypt_ok();
   test_aes128gcm_decrypt_err();
 
-  test_webpush_aes128gcm_e2e();
+  test_webpush_aes128gcm_round_trip_full();
+  test_webpush_aes128gcm_round_trip_partial();
   test_webpush_aesgcm_e2e();
 
   test_base64url_encode();
