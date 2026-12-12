@@ -264,7 +264,19 @@ end:
 
 static EC_KEY*
 vapid_import_private_key(const char* b64PrivKey) {
-  return NULL;
+  uint8_t rawPrivKey[ECE_WEBPUSH_PRIVATE_KEY_LENGTH];
+  if (ece_base64url_decode(b64PrivKey, strlen(b64PrivKey),
+                           ECE_BASE64URL_REJECT_PADDING, rawPrivKey,
+                           sizeof(rawPrivKey)) != sizeof(rawPrivKey)) {
+    return NULL;
+  }
+
+  EC_KEY* key = ece_import_private_key(rawPrivKey, sizeof(rawPrivKey));
+  if (key && EC_KEY_check_key(key) != 1) {
+    EC_KEY_free(key);
+    return NULL;
+  }
+  return key;
 }
 
 static EC_KEY*
@@ -363,6 +375,7 @@ main(int argc, char** argv) {
       break;
 
     case 'k':
+      EC_KEY_free(key);
       key = vapid_import_private_key(optarg);
       if (!key) {
         fprintf(stderr, "vapid: Invalid EC private key\n");
@@ -390,13 +403,13 @@ main(int argc, char** argv) {
       ok = false;
       goto end;
     }
-  }
 
-  b64PrivKey = vapid_export_private_key(key);
-  if (!b64PrivKey) {
-    fprintf(stderr, "vapid: Error exporting private key\n");
-    ok = false;
-    goto end;
+    b64PrivKey = vapid_export_private_key(key);
+    if (!b64PrivKey) {
+      fprintf(stderr, "vapid: Error exporting private key\n");
+      ok = false;
+      goto end;
+    }
   }
   b64PubKey = vapid_export_public_key(key);
   if (!b64PubKey) {
@@ -411,7 +424,9 @@ main(int argc, char** argv) {
     goto end;
   }
 
-  printf("Private key: %s\n", b64PrivKey);
+  if (b64PrivKey) {
+    printf("Private key: %s\n", b64PrivKey);
+  }
   printf("Public key: %s\n", b64PubKey);
   printf("Expiry: %" PRIu32 "\n", exp);
   printf("Token: %s\n", token);
