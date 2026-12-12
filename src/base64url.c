@@ -268,6 +268,9 @@ ece_base64url_decode(const char* base64, size_t base64Len,
   }
   base64Len -= padLen;
   size_t requiredBinaryLen = ece_base64url_binary_length(base64Len);
+  if (!requiredBinaryLen) {
+    return 0;
+  }
 
   if (binaryLen) {
     if (binaryLen < requiredBinaryLen) {
