@@ -23,6 +23,10 @@ jobs:
             compiler: gcc
             build-type: Debug
             coverage: true
+          - os: ubuntu
+            compiler: clang
+            build-type: Debug
+            analysis: true
     env:
       CC: ${{ matrix.compiler }}
       BUILD_TYPE: ${{ matrix.build-type }}
@@ -59,6 +63,23 @@ jobs:
       - name: Run Valgrind
         if: matrix.os == 'ubuntu'
         run: valgrind --leak-check=full --error-exitcode=1 ./build/ece-test
+
+      - name: Run Clang Static Analyzer
+        if: matrix.analysis
+        run: |
+          sudo apt-get install --yes --no-install-recommends clang-tools
+          compiler=$(command -v "$CC")
+          # Configure a separate build tree that uses the analyzer's compiler wrapper.
+          scan-build --use-cc "$compiler" cmake -S . -B build/scan-build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+          scan-build --use-cc "$compiler" --status-bugs cmake --build build/scan-build --target ece --parallel
+
+      - name: Run tests with ASan and UBSan
+        if: matrix.analysis
+        run: |
+          # The sanitizers need a separate build tree, too.
+          cmake -S . -B build/sanitizers -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          cmake --build build/sanitizers --target check --parallel
 
       - name: Generate coverage report
         if: matrix.coverage
