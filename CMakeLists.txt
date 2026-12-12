@@ -19,6 +19,10 @@ set(ECE_SOURCES
   src/params.c
   src/trailer.c)
 add_library(ece ${ECE_SOURCES})
+# Let downstream shared libraries link the static archive by default.
+if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+  set_property(TARGET ece PROPERTY POSITION_INDEPENDENT_CODE ON)
+endif()
 set_target_properties(ece PROPERTIES
   OUTPUT_NAME ece
   VERSION "${ECE_VERSION}")
