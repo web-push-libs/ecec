@@ -1,11 +1,11 @@
 # ecec
 
-![GitHub version](https://badge.fury.io/gh/web-push-libs%2Fecec.svg)
-[![CI](https://github.com/web-push-libs/ecec/actions/workflows/ci.yml/badge.svg)](https://github.com/web-push-libs/ecec/actions/workflows/ci.yml)
+![GitHub version](https://img.shields.io/github/v/tag/web-push-libs/ecec?style=for-the-badge&label=version)
+[![CI](https://img.shields.io/github/actions/workflow/status/web-push-libs/ecec/ci.yml?style=for-the-badge&label=CI)](https://github.com/web-push-libs/ecec/actions/workflows/ci.yml)
 
-**ecec** is a C implementation of [HTTP Encrypted Content-Encoding](https://tools.ietf.org/html/rfc8188). It's a port of the reference [JavaScript implementation](https://github.com/martinthomson/encrypted-content-encoding).
+**ecec** is a C implementation of [HTTP Encrypted Content-Encoding](https://www.rfc-editor.org/info/rfc8188/). It's a port of the reference [JavaScript implementation](https://github.com/web-push-libs/encrypted-content-encoding).
 
-Encrypted content-coding is used to encrypt [Web Push messages](https://webpush-wg.github.io/webpush-encryption/), and can be used standalone.
+Encrypted content-coding is used to encrypt [Web Push messages](https://www.rfc-editor.org/info/rfc8291/), and can be used standalone.
 
 ## Table of Contents
 
@@ -63,7 +63,7 @@ main() {
 
 ### `aes128gcm`
 
-This is the scheme described in [RFC 8188](https://tools.ietf.org/html/rfc8188). It's supported in Firefox 55+ and Chrome 60+, and replaces the older `aesgcm` scheme from earlier drafts. This scheme includes the salt, record size, and sender public key in a binary header block in the payload.
+This is the scheme described in [RFC 8188](https://tools.ietf.org/html/rfc8188), and supported in Firefox 55+, Chrome 60+, and Safari (16.1+ on macOS 13 and later, 16.4+ for Home Screen web apps on iOS).
 
 #### Encryption
 
@@ -109,11 +109,8 @@ main() {
                          authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH);
   assert(authSecretLen > 0);
 
-  // Allocate a buffer large enough to hold the encrypted payload. The payload
-  // length depends on the record size, padding, and plaintext length, plus a
-  // fixed-length header block. Smaller records and additional padding take
-  // more space. The maximum payload length rounds up to the nearest whole
-  // record, so the actual length after encryption might be smaller.
+  // Allocate space for the header block and encrypted record, including
+  // padding and the authentication tag.
   size_t payloadLen = ece_aes128gcm_payload_max_length(ECE_WEBPUSH_DEFAULT_RS,
                                                        padLen, plaintextLen);
   assert(payloadLen > 0);
@@ -137,9 +134,9 @@ main() {
   assert(payloadLen == payloadFileLen);
   fclose(payloadFile);
 
-  printf(
-    "curl -v -X POST -H \"Content-Encoding: aes128gcm\" --data-binary @%s %s\n",
-    filename, endpoint);
+  printf("curl -v -X POST -H \"TTL: 0\" -H \"Content-Encoding: aes128gcm\" "
+         "--data-binary @%s %s\n",
+         filename, endpoint);
 
   free(payload);
 
@@ -178,7 +175,10 @@ free(plaintext);
 
 ### `aesgcm`
 
-All [Web Push libraries](https://github.com/web-push-libs) support the "aesgcm" scheme, as well as Firefox 46+ and Chrome 50+. The app server includes its public key in the `Crypto-Key` HTTP header, the salt and record size in the `Encryption` header, and the encrypted payload in the body of the `POST` request.
+> [!CAUTION]
+> `aesgcm` is an obsolete, pre-standard scheme that first shipped in Firefox 46+ and Chrome 50+. **ecec** only supports it for backward-compatibility. Please migrate to `aes128gcm` as soon as possible.
+
+In this scheme, the app server includes its public key in the `Crypto-Key` HTTP header, the salt and record size in the `Encryption` header, and the encrypted payload in the body of the `POST` request to send the message.
 
 * The `Crypto-Key` header comprises one or more comma-delimited parameters. The first parameter must include a `dh` name-value pair, containing the sender's Base64url-encoded public key.
 * The `Encryption` header must include a `salt` name-value pair containing the sender's Base64url-encoded salt, and an optional `rs` pair specifying the record size.
@@ -272,8 +272,8 @@ main() {
   assert(ciphertextLen == ciphertextFileLen);
   fclose(ciphertextFile);
 
-  printf("curl -v -X POST -H \"Content-Encoding: aesgcm\" -H \"Crypto-Key: "
-         "%s\" -H \"Encryption: %s\" --data-binary @%s %s\n",
+  printf("curl -v -X POST -H \"TTL: 0\" -H \"Content-Encoding: aesgcm\" "
+         "-H \"Crypto-Key: %s\" -H \"Encryption: %s\" --data-binary @%s %s\n",
          cryptoKeyHeader, encryptionHeader, filename, endpoint);
 
   free(ciphertext);
@@ -348,11 +348,20 @@ cmake --build build
 > cmake -S . -B build -DOPENSSL_ROOT_DIR=/path/to/openssl
 > ```
 
-To build and run the decryption tool:
+To build the decryption tool:
 
 ```shell
 cmake --build build --target ece-decrypt
-./build/ece-decrypt
+```
+
+To decrypt a sample Web Push message using the tool:
+
+```shell
+./build/ece-decrypt \
+  'BTBZMqHH6r4Tts7J_aSIgg' \
+  'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94' \
+  'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN'
+# Decrypted message: When I grow up, I want to be a watermelon
 ```
 
 To run the tests:
@@ -377,11 +386,19 @@ cmake --build build --config Debug
 >
 > With the default Visual Studio generator, `--config Debug` puts build products in `build\Debug`. For a release build, use `--config Release` and look in `build\Release`.
 
-To build and run the decryption tool:
+To build the decryption tool:
 
 ```powershell
 cmake --build build --config Debug --target ece-decrypt
-.\build\Debug\ece-decrypt.exe
+```
+
+To decrypt the same sample message:
+
+```powershell
+.\build\Debug\ece-decrypt.exe `
+  'BTBZMqHH6r4Tts7J_aSIgg' `
+  'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94' `
+  'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN'
 ```
 
 To run the tests:
@@ -400,11 +417,14 @@ The shared ECDH secret isn't directly usable as an encryption key. Instead, both
 
 Next, the sender and receiver combine the PRK with a random 16-byte salt. The salt is generated by the sender, and shared with the receiver as part of the message payload. The PRK undergoes two rounds of HKDF to derive the symmetric key and nonce: `key = HKDF-Expand(HKDF-Extract(salt, PRK), keyInfo, 16)`, and `nonce = HKDF-Expand(HKDF-Extract(salt, PRK), nonceInfo, 12)`. As with `prkInfo` above, `keyInfo` and `nonceInfo` are different depending on the exact scheme.
 
-Finally, the sender chunks the plaintext into fixed-size records, and includes this size in the message payload as the `rs`. The chunks are numbered 0 to N; this is called the sequence number (SEQ), and is used to derive the [IV](https://en.wikipedia.org/wiki/Initialization_vector). All chunks should be `rs` bytes long, but the final chunk can be smaller if needed.
+Finally, the sender divides the plaintext into chunks, pads each chunk, encrypts it with AES-GCM using the 16-byte symmetric key and a 12-byte [per-record nonce](https://www.rfc-editor.org/rfc/rfc8188.html#section-2.3), and appends the authentication tag to the ciphertext to form an encrypted record.
 
-Each plaintext chunk is padded, then encrypted with AES using the 16-byte symmetric key and a 12-byte IV. The IV is [generated](https://tools.ietf.org/html/draft-ietf-httpbis-encryption-encoding-07#section-2.3) from the nonce by [XOR-ing](https://en.wikipedia.org/wiki/Exclusive_or) the last 6 bytes of the 12-byte nonce with the sequence number. Afterward, the sender appends the GCM authentication tag to the encrypted chunk, producing the final encrypted record.
+The record size (`rs`) determines the size of each chunk:
 
-To decrypt the message, the receiver chunks the ciphertext into N encrypted records, decrypts each chunk, validates the auth tag, and removes the padding.
+* For [`aes128gcm`](https://www.rfc-editor.org/rfc/rfc8188.html#section-2), `rs` is the maximum size of the full encrypted record, including the 16-byte tag, and allowing for a shorter final record.
+* For the [obsolete `aesgcm`](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-encryption-encoding-02#section-2), `rs` is the size of the padded plaintext before encryption, so the full encrypted record is `rs + 16` bytes, and the final record will always be shorter than a full record.
+
+To decrypt the message, the receiver splits the ciphertext into records, authenticates and decrypts each record, and removes the padding.
 
 ### Web Push
 
@@ -417,7 +437,7 @@ When the app server wants to send a push message, it generates its own public-pr
 * `prkInfo` is the string `"WebPush: info\0"`, followed by the receiver and sender public keys in uncompressed form. Unlike `aesgcm`, these are not length-prefixed.
 * `keyInfo` is the static string `"Content-Encoding: aes128gcm\0"`.
 * `nonceInfo` is the static string `"Content-Encoding: nonce\0"`.
-* Padding is at the end of each plaintext chunk. The padding block comprises the delimiter, which is `0x02` for the last chunk, and `0x01` for the other chunks. Up to `rs - 16` bytes of `0x0` padding can follow the delimiter.
+* Padding is at the end of each plaintext chunk. The delimiter is `0x02` for the last record, and `0x01` for all other records. It's followed by `0x00` padding bytes. The plaintext, delimiter, and zero padding together occupy at most `rs - 16` bytes, leaving 16 bytes for the authentication tag.
 
 ### `aesgcm`
 
