@@ -175,4 +175,15 @@ test_base64url_decode(void) {
 
     free(binary);
   }
+
+  // A truncated final quantum must be rejected before writing any output.
+  const char truncated[] = "Zm9vY";
+  uint8_t binary[3] = {0};
+  const uint8_t expected[sizeof(binary)] = {0};
+  size_t binaryLen =
+    ece_base64url_decode(truncated, sizeof(truncated) - 1,
+                         ECE_BASE64URL_REJECT_PADDING, binary, sizeof(binary));
+  ece_assert(binaryLen == 0 && !memcmp(binary, expected, sizeof(binary)),
+             "Decoding truncated Base64url input `%s` should not write output",
+             truncated);
 }
