@@ -7,15 +7,17 @@
 #include <assert.h>
 #include <stdbool.h>
 
+#define ECE_BASE64URL_ASCII_MASK 0x7f
 #define ECE_BASE64URL_INVALID_CHAR 64
 #define ECE_BASE64URL_INVALID_PADDING 3
 
-// Maps an index to a character in the Base64url alphabet.
+// Maps each index in the Base64url alphabet to its character in the
+// alphabet.
 static const char ece_base64url_encode_table[] =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-// Maps a character in the Base64url alphabet to its index, per RFC 4648,
-// Table 2. Invalid characters map to 64.
+// Maps a character in the Base64url alphabet to its index in the alphabet,
+// per RFC 4648, Table 2. Characters not in the alphabet map to 64.
 static const uint8_t ece_base64url_decode_table[] = {
   64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
   64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,
@@ -23,8 +25,12 @@ static const uint8_t ece_base64url_decode_table[] = {
   61, 64, 64, 64, 64, 64, 64, 64, 0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
   11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 64, 64, 64, 64,
   63, 64, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
-  43, 44, 45, 46, 47, 48, 49, 50, 51, 64, 64, 64, 64,
+  43, 44, 45, 46, 47, 48, 49, 50, 51, 64, 64, 64, 64, 64,
 };
+
+// Fail the build if the decode table doesn't cover every possible character.
+typedef char ece_base64url_decode_table_covers_ascii
+  [sizeof(ece_base64url_decode_table) == ECE_BASE64URL_ASCII_MASK + 1 ? 1 : -1];
 
 // Returns the size of the buffer required to hold the Base64url output,
 // or 0 if `binaryLen` is too large.
@@ -149,11 +155,12 @@ ece_base64url_binary_length(size_t base64Len) {
   return requiredBinaryLen;
 }
 
-// Converts a Base64url character `c` to its index.
+// Converts a Base64url character `b` to its index.
 static inline uint8_t
 ece_base64url_decode_byte(char b) {
-  return (b & ~0x7f) ? ECE_BASE64URL_INVALID_CHAR
-                     : ece_base64url_decode_table[b & 0x7f];
+  return (b & ~ECE_BASE64URL_ASCII_MASK)
+           ? ECE_BASE64URL_INVALID_CHAR
+           : ece_base64url_decode_table[b & ECE_BASE64URL_ASCII_MASK];
 }
 
 // Decodes a `base64` encoded quantum into `binary`. A 4-byte quantum decodes to
