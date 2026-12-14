@@ -414,7 +414,7 @@ ece_webpush_aesgcm_decrypt(const uint8_t* rawRecvPrivKey,
                            uint8_t* plaintext, size_t* plaintextLen) {
   rs = ece_aesgcm_rs(rs);
   if (!rs) {
-    return 0;
+    return ECE_ERROR_INVALID_RS;
   }
   return ece_webpush_decrypt(
     rawRecvPrivKey, rawRecvPrivKeyLen, authSecret, authSecretLen, salt, saltLen,

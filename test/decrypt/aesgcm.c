@@ -268,6 +268,45 @@ test_webpush_aesgcm_decrypt_ok(void) {
 }
 
 void
+test_webpush_aesgcm_decrypt_rs_boundary(void) {
+  // The first vector fits in a single record at either valid record size.
+  webpush_aesgcm_decrypt_ok_test_t t = webpush_aesgcm_decrypt_ok_tests[0];
+  const void* recvPrivKey = t.recvPrivKey;
+  const void* authSecret = t.authSecret;
+  const void* ciphertext = t.ciphertext;
+  uint8_t salt[ECE_SALT_LENGTH];
+  uint8_t rawSenderPubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
+  uint32_t rs;
+  int err = ece_webpush_aesgcm_headers_extract_params(
+    t.cryptoKey, t.encryption, salt, sizeof(salt), rawSenderPubKey,
+    sizeof(rawSenderPubKey), &rs);
+  ece_assert(!err, "Got %d parsing crypto headers", err);
+
+  uint8_t plaintext[32];
+  size_t plaintextLen = sizeof(plaintext);
+  const uint32_t maxRs = UINT32_MAX - ECE_TAG_LENGTH;
+  err = ece_webpush_aesgcm_decrypt(recvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+                                   authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH,
+                                   salt, sizeof(salt), rawSenderPubKey,
+                                   sizeof(rawSenderPubKey), maxRs, ciphertext,
+                                   t.ciphertextLen, plaintext, &plaintextLen);
+  ece_assert(!err && plaintextLen == t.plaintextLen,
+             "Got %d and plaintext length %zu at maximum record size; want "
+             "success and length %zu",
+             err, plaintextLen, t.plaintextLen);
+
+  plaintextLen = sizeof(plaintext);
+  err = ece_webpush_aesgcm_decrypt(
+    recvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH, authSecret,
+    ECE_WEBPUSH_AUTH_SECRET_LENGTH, salt, sizeof(salt), rawSenderPubKey,
+    sizeof(rawSenderPubKey), maxRs + 1, ciphertext, t.ciphertextLen, plaintext,
+    &plaintextLen);
+  ece_assert(err == ECE_ERROR_INVALID_RS,
+             "Got %d for overflowing record size; want %d", err,
+             ECE_ERROR_INVALID_RS);
+}
+
+void
 test_webpush_aesgcm_decrypt_err(void) {
   size_t tests = sizeof(webpush_aesgcm_decrypt_err_tests) /
                  sizeof(webpush_aesgcm_decrypt_err_test_t);

@@ -43,6 +43,9 @@ void
 test_webpush_aesgcm_decrypt_err(void);
 
 void
+test_webpush_aesgcm_decrypt_rs_boundary(void);
+
+void
 test_webpush_aes128gcm_encrypt_ok(void);
 
 void
