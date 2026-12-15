@@ -27,7 +27,8 @@ set_target_properties(ece PROPERTIES
   OUTPUT_NAME ece
   VERSION "${ECE_VERSION}")
 target_include_directories(ece
-  PUBLIC include
+  PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
   PUBLIC ${OPENSSL_INCLUDE_DIR})
 target_link_libraries(ece
   PUBLIC ${OPENSSL_LIBRARIES})
