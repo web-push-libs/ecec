@@ -29,28 +29,27 @@ main(int argc, char** argv) {
   uint8_t rawRecvPubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
   uint8_t authSecret[ECE_WEBPUSH_AUTH_SECRET_LENGTH];
 
-  int err = ece_webpush_generate_keys(
-    rawRecvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH, rawRecvPubKey,
-    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH);
+  int err = ece_webpush_generate_keys(rawRecvPrivKey, sizeof(rawRecvPrivKey),
+                                      rawRecvPubKey, sizeof(rawRecvPubKey),
+                                      authSecret, sizeof(authSecret));
   if (err) {
     fprintf(stderr, "Error: Failed to generate subscription keys: %d\n", err);
     return 1;
   }
 
   char* hexRecvPrivKey =
-    ece_keygen_hex_encode(rawRecvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH);
+    ece_keygen_hex_encode(rawRecvPrivKey, sizeof(rawRecvPrivKey));
   if (hexRecvPrivKey) {
     printf("Private key: %s\n", hexRecvPrivKey);
   }
 
   char* hexRecvPubKey =
-    ece_keygen_hex_encode(rawRecvPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH);
+    ece_keygen_hex_encode(rawRecvPubKey, sizeof(rawRecvPubKey));
   if (hexRecvPubKey) {
     printf("Public key: %s\n", hexRecvPubKey);
   }
 
-  char* hexAuthSecret =
-    ece_keygen_hex_encode(authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH);
+  char* hexAuthSecret = ece_keygen_hex_encode(authSecret, sizeof(authSecret));
   if (hexAuthSecret) {
     printf("Authentication secret: %s\n", hexAuthSecret);
   }

@@ -2,13 +2,20 @@
 #include "ece.h"
 
 #include <assert.h>
-#include <limits.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/crypto.h>
+#include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/obj_mac.h>
+#include <openssl/param_build.h>
+#include <openssl/params.h>
+
+#define ECE_WEBPUSH_CURVE "P-256"
+#define ECE_WEBPUSH_SHARED_SECRET_LENGTH 32
 
 // Writes an unsigned 16-bit integer in network byte order.
 static inline void
@@ -55,52 +62,112 @@ ece_generate_iv(const uint8_t* nonce, uint64_t counter, uint8_t* iv) {
   ece_write_uint64_be(&iv[offset], mask ^ counter);
 }
 
-EC_KEY*
-ece_import_private_key(const uint8_t* rawKey, size_t rawKeyLen) {
-  EC_KEY* key = NULL;
-  EC_POINT* pubKeyPt = NULL;
+EVP_PKEY*
+ece_generate_key(void) {
+  return EVP_EC_gen(ECE_WEBPUSH_CURVE);
+}
 
-  key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
-  if (!key) {
-    goto error;
+// Imports an EC public key or key pair. The caller retains
+// ownership of `params`.
+static EVP_PKEY*
+ece_key_from_params(OSSL_PARAM* params, int selection) {
+  EVP_PKEY* key = NULL;
+  EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
+  if (!ctx || EVP_PKEY_fromdata_init(ctx) != 1 ||
+      EVP_PKEY_fromdata(ctx, &key, selection, params) != 1) {
+    EVP_PKEY_free(key);
+    key = NULL;
   }
-  if (EC_KEY_oct2priv(key, rawKey, rawKeyLen) != 1) {
-    goto error;
-  }
-  const EC_GROUP* group = EC_KEY_get0_group(key);
-  pubKeyPt = EC_POINT_new(group);
-  if (!pubKeyPt) {
-    goto error;
-  }
-  const BIGNUM* privKey = EC_KEY_get0_private_key(key);
-  if (EC_POINT_mul(group, pubKeyPt, privKey, NULL, NULL, NULL) != 1) {
-    goto error;
-  }
-  if (EC_KEY_set_public_key(key, pubKeyPt) != 1) {
-    goto error;
-  }
-  goto end;
-
-error:
-  EC_KEY_free(key);
-  key = NULL;
-
-end:
-  EC_POINT_free(pubKeyPt);
+  EVP_PKEY_CTX_free(ctx);
   return key;
 }
 
-EC_KEY*
-ece_import_public_key(const uint8_t* rawKey, size_t rawKeyLen) {
-  EC_KEY* key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
-  if (!key) {
+EVP_PKEY*
+ece_import_private_key(const uint8_t* rawKey, size_t rawKeyLen) {
+  if (rawKeyLen != ECE_WEBPUSH_PRIVATE_KEY_LENGTH) {
     return NULL;
   }
-  if (EC_KEY_oct2key(key, rawKey, rawKeyLen, NULL) != 1) {
-    EC_KEY_free(key);
-    return NULL;
+
+  // `EVP_PKEY_fromdata` doesn't compute the public point from the scalar;
+  // Web Push needs the public key for the HKDF info string.
+  EVP_PKEY* key = NULL;
+  OSSL_PARAM_BLD* builder = NULL;
+  OSSL_PARAM* params = NULL;
+  EC_POINT* point = NULL;
+  EC_GROUP* group = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1);
+  BIGNUM* privKey = BN_secure_new();
+  if (!group || !privKey ||
+      !BN_bin2bn(rawKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH, privKey) ||
+      BN_is_zero(privKey) || BN_cmp(privKey, EC_GROUP_get0_order(group)) >= 0) {
+    goto end;
   }
+  uint8_t pubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
+  point = EC_POINT_new(group);
+  if (!point || EC_POINT_mul(group, point, privKey, NULL, NULL, NULL) != 1 ||
+      EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, pubKey,
+                         sizeof(pubKey), NULL) != sizeof(pubKey)) {
+    goto end;
+  }
+
+  builder = OSSL_PARAM_BLD_new();
+  if (!builder ||
+      !OSSL_PARAM_BLD_push_utf8_string(builder, OSSL_PKEY_PARAM_GROUP_NAME,
+                                       ECE_WEBPUSH_CURVE, 0) ||
+      !OSSL_PARAM_BLD_push_octet_string(builder, OSSL_PKEY_PARAM_PUB_KEY,
+                                        pubKey, sizeof(pubKey)) ||
+      !OSSL_PARAM_BLD_push_BN_pad(builder, OSSL_PKEY_PARAM_PRIV_KEY, privKey,
+                                  ECE_WEBPUSH_PRIVATE_KEY_LENGTH)) {
+    goto end;
+  }
+  params = OSSL_PARAM_BLD_to_param(builder);
+  if (!params) {
+    goto end;
+  }
+  key = ece_key_from_params(params, EVP_PKEY_KEYPAIR);
+
+end:
+  OSSL_PARAM_free(params);
+  OSSL_PARAM_BLD_free(builder);
+  BN_clear_free(privKey);
+  EC_POINT_free(point);
+  EC_GROUP_free(group);
   return key;
+}
+
+EVP_PKEY*
+ece_import_public_key(const uint8_t* rawKey, size_t rawKeyLen) {
+  if (!rawKeyLen || rawKeyLen > ECE_WEBPUSH_PUBLIC_KEY_LENGTH) {
+    return NULL;
+  }
+  OSSL_PARAM params[] = {
+    OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME,
+                                     ECE_WEBPUSH_CURVE, 0),
+    OSSL_PARAM_octet_string(OSSL_PKEY_PARAM_PUB_KEY, (void*) rawKey, rawKeyLen),
+    OSSL_PARAM_END,
+  };
+  return ece_key_from_params(params, EVP_PKEY_PUBLIC_KEY);
+}
+
+bool
+ece_export_private_key(const EVP_PKEY* key, uint8_t* rawKey, size_t rawKeyLen) {
+  BIGNUM* privKey = NULL;
+  bool ok =
+    rawKeyLen >= ECE_WEBPUSH_PRIVATE_KEY_LENGTH &&
+    EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_PRIV_KEY, &privKey) == 1 &&
+    BN_bn2binpad(privKey, rawKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH) ==
+      ECE_WEBPUSH_PRIVATE_KEY_LENGTH;
+  BN_clear_free(privKey);
+  return ok;
+}
+
+bool
+ece_export_public_key(const EVP_PKEY* key, uint8_t* rawKey, size_t rawKeyLen) {
+  size_t pubKeyLen;
+  return rawKeyLen >= ECE_WEBPUSH_PUBLIC_KEY_LENGTH &&
+         EVP_PKEY_get_octet_string_param(key,
+                                         OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY,
+                                         rawKey, rawKeyLen, &pubKeyLen) == 1 &&
+         pubKeyLen == ECE_WEBPUSH_PUBLIC_KEY_LENGTH;
 }
 
 // HKDF from RFC 5869: `HKDF-Expand(HKDF-Extract(salt, ikm), info, length)`.
@@ -108,78 +175,44 @@ static int
 ece_hkdf_sha256(const void* salt, size_t saltLen, const void* ikm,
                 size_t ikmLen, const void* info, size_t infoLen,
                 uint8_t* output, size_t outputLen) {
-  int err = ECE_OK;
-
-  EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL);
+  EVP_KDF* hkdf = EVP_KDF_fetch(NULL, "HKDF", NULL);
+  if (!hkdf) {
+    return ECE_ERROR_HKDF;
+  }
+  EVP_KDF_CTX* ctx = EVP_KDF_CTX_new(hkdf);
+  EVP_KDF_free(hkdf);
   if (!ctx) {
-    err = ECE_ERROR_HKDF;
-    goto end;
+    return ECE_ERROR_HKDF;
   }
-  if (EVP_PKEY_derive_init(ctx) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-  if (EVP_PKEY_CTX_set_hkdf_md(ctx, EVP_sha256()) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-  if (saltLen > INT_MAX ||
-      EVP_PKEY_CTX_set1_hkdf_salt(ctx, salt, (int) saltLen) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-  if (ikmLen > INT_MAX ||
-      EVP_PKEY_CTX_set1_hkdf_key(ctx, ikm, (int) ikmLen) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-  if (infoLen > INT_MAX ||
-      EVP_PKEY_CTX_add1_hkdf_info(ctx, info, (int) infoLen) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-  if (EVP_PKEY_derive(ctx, output, &outputLen) != 1) {
-    err = ECE_ERROR_HKDF;
-    goto end;
-  }
-
-end:
-  EVP_PKEY_CTX_free(ctx);
-  return err;
+  const OSSL_PARAM params[] = {
+    OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, "SHA256", 0),
+    OSSL_PARAM_octet_string(OSSL_KDF_PARAM_SALT, (void*) salt, saltLen),
+    OSSL_PARAM_octet_string(OSSL_KDF_PARAM_KEY, (void*) ikm, ikmLen),
+    OSSL_PARAM_octet_string(OSSL_KDF_PARAM_INFO, (void*) info, infoLen),
+    OSSL_PARAM_END,
+  };
+  int result = EVP_KDF_derive(ctx, output, outputLen, params);
+  EVP_KDF_CTX_free(ctx);
+  return result == 1 ? ECE_OK : ECE_ERROR_HKDF;
 }
 
-// Computes the ECDH shared secret, used as the input key material (IKM) for
-// HKDF.
-static uint8_t*
-ece_compute_secret(EC_KEY* privKey, EC_KEY* pubKey, size_t* sharedSecretLen) {
-  uint8_t* sharedSecret = NULL;
-
-  const EC_GROUP* group = EC_KEY_get0_group(privKey);
-  const EC_POINT* pubKeyPt = EC_KEY_get0_public_key(pubKey);
-  *sharedSecretLen = (size_t)((EC_GROUP_get_degree(group) + 7) / 8);
-  sharedSecret = calloc(*sharedSecretLen, sizeof(uint8_t));
-  if (!sharedSecret) {
-    goto error;
-  }
-  if (ECDH_compute_key(sharedSecret, *sharedSecretLen, pubKeyPt, privKey,
-                       NULL) <= 0) {
-    goto error;
-  }
-  goto end;
-
-error:
-  free(sharedSecret);
-  sharedSecret = NULL;
-  *sharedSecretLen = 0;
-
-end:
-  return sharedSecret;
+// P-256 ECDH produces a fixed-width, 32-byte shared secret.
+static bool
+ece_compute_secret(EVP_PKEY* privKey, EVP_PKEY* pubKey, uint8_t* sharedSecret) {
+  size_t sharedSecretLen = ECE_WEBPUSH_SHARED_SECRET_LENGTH;
+  EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_pkey(NULL, privKey, NULL);
+  bool ok = ctx && EVP_PKEY_derive_init(ctx) == 1 &&
+            EVP_PKEY_derive_set_peer(ctx, pubKey) == 1 &&
+            EVP_PKEY_derive(ctx, sharedSecret, &sharedSecretLen) == 1 &&
+            sharedSecretLen == ECE_WEBPUSH_SHARED_SECRET_LENGTH;
+  EVP_PKEY_CTX_free(ctx);
+  return ok;
 }
 
 // The "aes128gcm" IKM info string is "WebPush: info\0", followed by the
 // receiver and sender public keys.
 static int
-ece_webpush_aes128gcm_generate_info(EC_KEY* recvKey, EC_KEY* senderKey,
+ece_webpush_aes128gcm_generate_info(EVP_PKEY* recvKey, EVP_PKEY* senderKey,
                                     const char* prefix, size_t prefixLen,
                                     uint8_t* info) {
   size_t offset = 0;
@@ -189,23 +222,15 @@ ece_webpush_aes128gcm_generate_info(EC_KEY* recvKey, EC_KEY* senderKey,
   offset += prefixLen;
 
   // Copy the receiver public key.
-  const EC_GROUP* recvGrp = EC_KEY_get0_group(recvKey);
-  const EC_POINT* recvPubKeyPt = EC_KEY_get0_public_key(recvKey);
-  size_t recvPubKeyLen =
-    EC_POINT_point2oct(recvGrp, recvPubKeyPt, POINT_CONVERSION_UNCOMPRESSED,
-                       &info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL);
-  if (!recvPubKeyLen) {
+  if (!ece_export_public_key(recvKey, &info[offset],
+                             ECE_WEBPUSH_PUBLIC_KEY_LENGTH)) {
     return ECE_ERROR_ENCODE_PUBLIC_KEY;
   }
-  offset += recvPubKeyLen;
+  offset += ECE_WEBPUSH_PUBLIC_KEY_LENGTH;
 
   // Copy the sender public key.
-  const EC_GROUP* senderGrp = EC_KEY_get0_group(senderKey);
-  const EC_POINT* senderPubKeyPt = EC_KEY_get0_public_key(senderKey);
-  size_t senderPubKeyLen =
-    EC_POINT_point2oct(senderGrp, senderPubKeyPt, POINT_CONVERSION_UNCOMPRESSED,
-                       &info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL);
-  if (!senderPubKeyLen) {
+  if (!ece_export_public_key(senderKey, &info[offset],
+                             ECE_WEBPUSH_PUBLIC_KEY_LENGTH)) {
     return ECE_ERROR_ENCODE_PUBLIC_KEY;
   }
 
@@ -228,19 +253,16 @@ ece_aes128gcm_derive_key_and_nonce(const uint8_t* salt, size_t saltLen,
 }
 
 int
-ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
-                                           EC_KEY* remoteKey,
+ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EVP_PKEY* localKey,
+                                           EVP_PKEY* remoteKey,
                                            const uint8_t* authSecret,
                                            size_t authSecretLen,
                                            const uint8_t* salt, size_t saltLen,
                                            uint8_t* key, uint8_t* nonce) {
   int err = ECE_OK;
 
-  uint8_t* sharedSecret = NULL;
-
-  size_t sharedSecretLen = 0;
-  sharedSecret = ece_compute_secret(localKey, remoteKey, &sharedSecretLen);
-  if (!sharedSecret) {
+  uint8_t sharedSecret[ECE_WEBPUSH_SHARED_SECRET_LENGTH];
+  if (!ece_compute_secret(localKey, remoteKey, sharedSecret)) {
     err = ECE_ERROR_COMPUTE_SECRET;
     goto end;
   }
@@ -273,18 +295,18 @@ ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
     goto end;
   }
   uint8_t ikm[ECE_WEBPUSH_IKM_LENGTH];
-  err = ece_hkdf_sha256(
-    authSecret, authSecretLen, sharedSecret, sharedSecretLen, ikmInfo,
-    ECE_WEBPUSH_AES128GCM_IKM_INFO_LENGTH, ikm, ECE_WEBPUSH_IKM_LENGTH);
+  err = ece_hkdf_sha256(authSecret, authSecretLen, sharedSecret,
+                        sizeof(sharedSecret), ikmInfo, sizeof(ikmInfo), ikm,
+                        sizeof(ikm));
   if (err) {
     goto end;
   }
 
-  err = ece_aes128gcm_derive_key_and_nonce(salt, saltLen, ikm,
-                                           ECE_WEBPUSH_IKM_LENGTH, key, nonce);
+  err = ece_aes128gcm_derive_key_and_nonce(salt, saltLen, ikm, sizeof(ikm), key,
+                                           nonce);
 
 end:
-  free(sharedSecret);
+  OPENSSL_cleanse(sharedSecret, sizeof(sharedSecret));
   return err;
 }
 
@@ -292,7 +314,7 @@ end:
 // followed by the length-prefixed (unsigned 16-bit integers) receiver and
 // sender public keys.
 static int
-ece_webpush_aesgcm_generate_info(EC_KEY* recvKey, EC_KEY* senderKey,
+ece_webpush_aesgcm_generate_info(EVP_PKEY* recvKey, EVP_PKEY* senderKey,
                                  const char* prefix, size_t prefixLen,
                                  uint8_t* info) {
   size_t offset = 0;
@@ -304,25 +326,17 @@ ece_webpush_aesgcm_generate_info(EC_KEY* recvKey, EC_KEY* senderKey,
   // Copy the length-prefixed receiver public key.
   ece_write_uint16_be(&info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH);
   offset += 2;
-  const EC_GROUP* recvGrp = EC_KEY_get0_group(recvKey);
-  const EC_POINT* recvPubKeyPt = EC_KEY_get0_public_key(recvKey);
-  size_t recvPubKeyLen =
-    EC_POINT_point2oct(recvGrp, recvPubKeyPt, POINT_CONVERSION_UNCOMPRESSED,
-                       &info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL);
-  if (!recvPubKeyLen) {
+  if (!ece_export_public_key(recvKey, &info[offset],
+                             ECE_WEBPUSH_PUBLIC_KEY_LENGTH)) {
     return ECE_ERROR_ENCODE_PUBLIC_KEY;
   }
-  offset += recvPubKeyLen;
+  offset += ECE_WEBPUSH_PUBLIC_KEY_LENGTH;
 
   // Copy the length-prefixed sender public key.
   ece_write_uint16_be(&info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH);
   offset += 2;
-  const EC_GROUP* senderGrp = EC_KEY_get0_group(senderKey);
-  const EC_POINT* senderPubKeyPt = EC_KEY_get0_public_key(senderKey);
-  size_t senderPubKeyLen =
-    EC_POINT_point2oct(senderGrp, senderPubKeyPt, POINT_CONVERSION_UNCOMPRESSED,
-                       &info[offset], ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL);
-  if (!senderPubKeyLen) {
+  if (!ece_export_public_key(senderKey, &info[offset],
+                             ECE_WEBPUSH_PUBLIC_KEY_LENGTH)) {
     return ECE_ERROR_ENCODE_PUBLIC_KEY;
   }
 
@@ -330,21 +344,16 @@ ece_webpush_aesgcm_generate_info(EC_KEY* recvKey, EC_KEY* senderKey,
 }
 
 int
-ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
-                                        EC_KEY* remoteKey,
+ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EVP_PKEY* localKey,
+                                        EVP_PKEY* remoteKey,
                                         const uint8_t* authSecret,
                                         size_t authSecretLen,
                                         const uint8_t* salt, size_t saltLen,
                                         uint8_t* key, uint8_t* nonce) {
-  ECE_UNUSED(mode);
-
   int err = ECE_OK;
 
-  uint8_t* sharedSecret = NULL;
-
-  size_t sharedSecretLen = 0;
-  sharedSecret = ece_compute_secret(localKey, remoteKey, &sharedSecretLen);
-  if (!sharedSecret) {
+  uint8_t sharedSecret[ECE_WEBPUSH_SHARED_SECRET_LENGTH];
+  if (!ece_compute_secret(localKey, remoteKey, sharedSecret)) {
     err = ECE_ERROR_COMPUTE_SECRET;
     goto end;
   }
@@ -353,9 +362,8 @@ ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
   // IKM.
   uint8_t ikm[ECE_WEBPUSH_IKM_LENGTH];
   err = ece_hkdf_sha256(authSecret, authSecretLen, sharedSecret,
-                        sharedSecretLen, ECE_WEBPUSH_AESGCM_IKM_INFO,
-                        ECE_WEBPUSH_AESGCM_IKM_INFO_LENGTH, ikm,
-                        ECE_WEBPUSH_IKM_LENGTH);
+                        sizeof(sharedSecret), ECE_WEBPUSH_AESGCM_IKM_INFO,
+                        ECE_WEBPUSH_AESGCM_IKM_INFO_LENGTH, ikm, sizeof(ikm));
   if (err) {
     goto end;
   }
@@ -396,17 +404,15 @@ ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
   if (err) {
     goto end;
   }
-  err = ece_hkdf_sha256(salt, saltLen, ikm, ECE_WEBPUSH_IKM_LENGTH, keyInfo,
-                        ECE_WEBPUSH_AESGCM_KEY_INFO_LENGTH, key,
-                        ECE_AES_KEY_LENGTH);
+  err = ece_hkdf_sha256(salt, saltLen, ikm, sizeof(ikm), keyInfo,
+                        sizeof(keyInfo), key, ECE_AES_KEY_LENGTH);
   if (err) {
     goto end;
   }
-  err = ece_hkdf_sha256(salt, saltLen, ikm, ECE_WEBPUSH_IKM_LENGTH, nonceInfo,
-                        ECE_WEBPUSH_AESGCM_NONCE_INFO_LENGTH, nonce,
-                        ECE_NONCE_LENGTH);
+  err = ece_hkdf_sha256(salt, saltLen, ikm, sizeof(ikm), nonceInfo,
+                        sizeof(nonceInfo), nonce, ECE_NONCE_LENGTH);
 
 end:
-  free(sharedSecret);
+  OPENSSL_cleanse(sharedSecret, sizeof(sharedSecret));
   return err;
 }

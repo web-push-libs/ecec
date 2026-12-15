@@ -23,12 +23,16 @@ main(void) {
   test_aes128gcm_payload_max_length();
   test_aes128gcm_plaintext_max_length();
   test_webpush_aes128gcm_encrypt_ok();
+  test_webpush_aes128gcm_encrypt_invalid_keys();
   test_webpush_aes128gcm_encrypt_invalid_salt();
   test_webpush_aes128gcm_encrypt_pad();
   test_webpush_aes128gcm_decrypt_ok();
+  test_webpush_aes128gcm_decrypt_invalid_final_tag();
   test_webpush_aes128gcm_decrypt_err();
   test_aes128gcm_decrypt_ok();
   test_aes128gcm_decrypt_err();
+
+  test_webpush_generate_keys_err();
 
   test_webpush_aes128gcm_round_trip_full();
   test_webpush_aes128gcm_round_trip_partial();

@@ -66,10 +66,9 @@ main(int argc, char** argv) {
             plaintextLen);
     goto error;
   }
-  err = ece_webpush_aes128gcm_decrypt(
-    rawRecvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH, authSecret,
-    ECE_WEBPUSH_AUTH_SECRET_LENGTH, payload, payloadLen, plaintext,
-    &plaintextLen);
+  err = ece_webpush_aes128gcm_decrypt(rawRecvPrivKey, sizeof(rawRecvPrivKey),
+                                      authSecret, sizeof(authSecret), payload,
+                                      payloadLen, plaintext, &plaintextLen);
   if (err) {
     fprintf(stderr, "Error: Failed to decrypt message: %d\n", err);
     goto error;

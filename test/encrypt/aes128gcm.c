@@ -17,6 +17,26 @@ typedef struct webpush_aes128gcm_encrypt_ok_test_s {
   uint32_t rs;
 } webpush_aes128gcm_encrypt_ok_test_t;
 
+typedef struct webpush_aes128gcm_encrypt_invalid_keys_test_s {
+  const char* desc;
+  const char* senderPrivKey;
+  size_t senderPrivKeyLen;
+  const char* recvPubKey;
+  int err;
+} webpush_aes128gcm_encrypt_invalid_keys_test_t;
+
+static const char exampleSenderPrivKey[] =
+  "\xc9\xf5\x8f\x89\x81\x3e\x9f\x8e\x87\x2e\x71\xf4\x2a\xa6"
+  "\x4e\x17\x57\xc9\x25\x4d\xcc\x62\xb7\x2d\xdc\x01\x0b\xb4"
+  "\x04\x3e\xa1\x1c";
+
+static const char exampleRecvPubKey[] =
+  "\x04\x25\x71\xb2\xbe\xcd\xfd\xe3\x60\x55\x1a\xaf\x1e\xd0\xf4"
+  "\xcd\x36\x6c\x11\xce\xbe\x55\x5f\x89\xbc\xb7\xb1\x86\xa5\x33"
+  "\x39\x17\x31\x68\xec\xe2\xeb\xe0\x18\x59\x7b\xd3\x04\x79\xb8"
+  "\x6e\x3c\x8f\x8e\xce\xd5\x77\xca\x59\x18\x7e\x92\x46\x99\x0d"
+  "\xb6\x82\x00\x8b\x0e";
+
 static webpush_aes128gcm_encrypt_ok_test_t
   webpush_aes128gcm_encrypt_ok_tests[] = {
     {
@@ -31,16 +51,8 @@ static webpush_aes128gcm_encrypt_ok_test_t
                  "\xb4\xb5\x41\x4a\xdd\x8a\xb3\x7a\x19\xc1\xbb\xb0\x5c\xf5\xcb"
                  "\x5b\x2a\x2e\x05\x62\xd5\x58\x63\x56\x41\xec\x52\x81\x2c\x6c"
                  "\x8f\xf4\x2e\x95\xcc\xb8\x6b\xe7\xcd",
-      .senderPrivKey =
-        "\xc9\xf5\x8f\x89\x81\x3e\x9f\x8e\x87\x2e\x71\xf4\x2a\xa6"
-        "\x4e\x17\x57\xc9\x25\x4d\xcc\x62\xb7\x2d\xdc\x01\x0b\xb4"
-        "\x04\x3e\xa1\x1c",
-      .recvPubKey =
-        "\x04\x25\x71\xb2\xbe\xcd\xfd\xe3\x60\x55\x1a\xaf\x1e\xd0\xf4"
-        "\xcd\x36\x6c\x11\xce\xbe\x55\x5f\x89\xbc\xb7\xb1\x86\xa5\x33"
-        "\x39\x17\x31\x68\xec\xe2\xeb\xe0\x18\x59\x7b\xd3\x04\x79\xb8"
-        "\x6e\x3c\x8f\x8e\xce\xd5\x77\xca\x59\x18\x7e\x92\x46\x99\x0d"
-        "\xb6\x82\x00\x8b\x0e",
+      .senderPrivKey = exampleSenderPrivKey,
+      .recvPubKey = exampleRecvPubKey,
       .authSecret =
         "\x05\x30\x59\x32\xa1\xc7\xea\xbe\x13\xb6\xce\xc9\xfd\xa4\x88\x82",
       .salt =
@@ -270,6 +282,41 @@ static webpush_aes128gcm_encrypt_ok_test_t
     },
 };
 
+static webpush_aes128gcm_encrypt_invalid_keys_test_t
+  webpush_aes128gcm_encrypt_invalid_keys_tests[] = {
+    {
+      .desc = "Zero scalar",
+      .senderPrivKey = (const char[ECE_WEBPUSH_PRIVATE_KEY_LENGTH]){0},
+      .senderPrivKeyLen = ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+      .recvPubKey = exampleRecvPubKey,
+      .err = ECE_ERROR_INVALID_PRIVATE_KEY,
+    },
+    {
+      .desc = "Out-of-range scalar",
+      .senderPrivKey = "\xff\xff\xff\xff\xff\xff\xff\xff"
+                       "\xff\xff\xff\xff\xff\xff\xff\xff"
+                       "\xff\xff\xff\xff\xff\xff\xff\xff"
+                       "\xff\xff\xff\xff\xff\xff\xff\xff",
+      .senderPrivKeyLen = ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+      .recvPubKey = exampleRecvPubKey,
+      .err = ECE_ERROR_INVALID_PRIVATE_KEY,
+    },
+    {
+      .desc = "Short scalar",
+      .senderPrivKey = exampleSenderPrivKey,
+      .senderPrivKeyLen = ECE_WEBPUSH_PRIVATE_KEY_LENGTH - 1,
+      .recvPubKey = exampleRecvPubKey,
+      .err = ECE_ERROR_INVALID_PRIVATE_KEY,
+    },
+    {
+      .desc = "Point not on the curve",
+      .senderPrivKey = exampleSenderPrivKey,
+      .senderPrivKeyLen = ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+      .recvPubKey = (const char[ECE_WEBPUSH_PUBLIC_KEY_LENGTH]){4},
+      .err = ECE_ERROR_INVALID_PUBLIC_KEY,
+    },
+};
+
 void
 test_webpush_aes128gcm_encrypt_ok(void) {
   size_t tests = sizeof(webpush_aes128gcm_encrypt_ok_tests) /
@@ -307,6 +354,34 @@ test_webpush_aes128gcm_encrypt_ok(void) {
 
     free(payload);
   }
+}
+
+void
+test_webpush_aes128gcm_encrypt_invalid_keys(void) {
+  const webpush_aes128gcm_encrypt_ok_test_t* valid =
+    &webpush_aes128gcm_encrypt_ok_tests[0];
+  const void* authSecret = valid->authSecret;
+  const void* salt = valid->salt;
+  const void* plaintext = valid->plaintext;
+  uint8_t* payload = calloc(valid->maxPayloadLen, sizeof(uint8_t));
+
+  size_t tests = sizeof(webpush_aes128gcm_encrypt_invalid_keys_tests) /
+                 sizeof(webpush_aes128gcm_encrypt_invalid_keys_test_t);
+  for (size_t i = 0; i < tests; i++) {
+    webpush_aes128gcm_encrypt_invalid_keys_test_t t =
+      webpush_aes128gcm_encrypt_invalid_keys_tests[i];
+
+    const void* senderPrivKey = t.senderPrivKey;
+    const void* recvPubKey = t.recvPubKey;
+    size_t payloadLen = valid->maxPayloadLen;
+    int err = ece_webpush_aes128gcm_encrypt_with_keys(
+      senderPrivKey, t.senderPrivKeyLen, authSecret,
+      ECE_WEBPUSH_AUTH_SECRET_LENGTH, salt, ECE_SALT_LENGTH, recvPubKey,
+      ECE_WEBPUSH_PUBLIC_KEY_LENGTH, valid->rs, valid->padLen, plaintext,
+      valid->plaintextLen, payload, &payloadLen);
+    ece_assert(err == t.err, "Got %d for `%s`; want %d", err, t.desc, t.err);
+  }
+  free(payload);
 }
 
 void

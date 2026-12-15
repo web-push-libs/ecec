@@ -409,6 +409,27 @@ test_webpush_aes128gcm_decrypt_ok(void) {
 }
 
 void
+test_webpush_aes128gcm_decrypt_invalid_final_tag(void) {
+  // The rs = 24 vector has three records. Corrupt just the last record's tag.
+  const webpush_aes128gcm_decrypt_ok_test_t* t =
+    &webpush_aes128gcm_decrypt_ok_tests[0];
+  uint8_t* payload = malloc(t->payloadLen);
+  memcpy(payload, t->payload, t->payloadLen);
+  payload[t->payloadLen - 1] ^= 1;
+
+  size_t plaintextLen = t->maxPlaintextLen;
+  uint8_t* plaintext = malloc(plaintextLen);
+  int err = ece_webpush_aes128gcm_decrypt(
+    (const uint8_t*) t->recvPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+    (const uint8_t*) t->authSecret, ECE_WEBPUSH_AUTH_SECRET_LENGTH, payload,
+    t->payloadLen, plaintext, &plaintextLen);
+  ece_assert(err == ECE_ERROR_DECRYPT, "Got %d for a corrupted final tag", err);
+
+  free(plaintext);
+  free(payload);
+}
+
+void
 test_webpush_aes128gcm_decrypt_err(void) {
   size_t tests = sizeof(webpush_aes128gcm_err_decrypt_tests) /
                  sizeof(webpush_aes128gcm_err_decrypt_test_t);
