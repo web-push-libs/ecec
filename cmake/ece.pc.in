@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@ECE_PC_PREFIX@
+libdir=@ECE_PC_LIBDIR@
+includedir=@ECE_PC_INCLUDEDIR@
+
+Name: ece
+Description: HTTP Encrypted Content-Encoding and Web Push encryption
+Version: @PROJECT_VERSION@
+@ECE_PC_REQUIRES@: libcrypto >= 3.0
+Libs: -L"${libdir}" -l$<TARGET_LINKER_FILE_BASE_NAME:ece>
+Cflags: -I"${includedir}"

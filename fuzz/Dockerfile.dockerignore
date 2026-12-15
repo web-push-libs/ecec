@@ -1,5 +1,6 @@
 *
 !CMakeLists.txt
+!cmake/
 !fuzz/
 !include/
 !src/

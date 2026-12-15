@@ -21,6 +21,8 @@ Encrypted content-coding is used to encrypt [Web Push messages](https://www.rfc-
   * [Dependencies](#dependencies)
   * [macOS and \*nix](#macos-and-nix)
   * [Windows](#windows)
+- [Installing](#installing)
+  * [Linking](#linking)
 - [What is encrypted content-coding?](#what-is-encrypted-content-coding)
   * [Web Push](#web-push)
   * [`aes128gcm`](#aes128gcm-1)
@@ -409,6 +411,39 @@ To run the tests:
 ```powershell
 cmake --build build --config Debug --target check
 ```
+
+## Installing
+
+After building, you can install the library, its headers, and the CMake and `pkg-config` package files:
+
+```shell
+cmake --install build --prefix "$HOME/.local"
+```
+
+> [!TIP]
+> For a multi-configuration generator like Visual Studio, add `--config Debug` or `--config Release` to match the build.
+
+### Linking
+
+To link another CMake project against the installed library:
+
+```cmake
+find_package(ece CONFIG REQUIRED)
+target_link_libraries(myapp PRIVATE ece::ece)
+```
+
+> [!TIP]
+> If CMake can't find `ece`, pass `-DCMAKE_PREFIX_PATH="$HOME/.local"` when configuring your project.
+
+Alternatively, using `pkg-config`:
+
+```shell
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+cc myapp.c -o myapp $(pkg-config --cflags --libs ece) -Wl,-rpath,"$(pkg-config --variable=libdir ece)"
+```
+
+> [!TIP]
+> If `pkg-config` can't find `ece`, check where CMake installed `ece.pc`. Depending on your platform, you may need to replace `lib` with `lib64` or `lib/<multiarch-tuple>` in `PKG_CONFIG_PATH`. If it can't find `libcrypto`, add the directory containing OpenSSL's `libcrypto.pc` to the path as well.
 
 ## What is encrypted content-coding?
 
