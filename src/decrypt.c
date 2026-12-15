@@ -6,8 +6,9 @@
 #include <limits.h>
 #include <string.h>
 
+#include <openssl/core_names.h>
 #include <openssl/evp.h>
-#include <openssl/obj_mac.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 typedef int (*unpad_t)(uint8_t* block, bool lastRecord, size_t* blockLen);
@@ -45,11 +46,12 @@ ece_read_uint16_be(const uint8_t* bytes) {
 
 // Converts an encrypted record to a decrypted block.
 static int
-ece_decrypt_record(EVP_CIPHER_CTX* ctx, const uint8_t* key, const uint8_t* iv,
-                   const uint8_t* record, size_t recordLen, uint8_t* block) {
+ece_decrypt_record(EVP_CIPHER_CTX* ctx, const EVP_CIPHER* cipher,
+                   const uint8_t* key, const uint8_t* iv, const uint8_t* record,
+                   size_t recordLen, uint8_t* block) {
   int chunkLen = -1;
 
-  if (EVP_DecryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv) != 1) {
+  if (EVP_DecryptInit_ex2(ctx, cipher, key, iv, NULL) != 1) {
     return ECE_ERROR_DECRYPT;
   }
 
@@ -58,9 +60,12 @@ ece_decrypt_record(EVP_CIPHER_CTX* ctx, const uint8_t* key, const uint8_t* iv,
 
   // The authentication tag is included at the end of the encrypted record.
   uint8_t tag[ECE_TAG_LENGTH];
-  memcpy(tag, &record[blockLen], ECE_TAG_LENGTH);
-  if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, ECE_TAG_LENGTH, tag) !=
-      1) {
+  memcpy(tag, &record[blockLen], sizeof(tag));
+  const OSSL_PARAM params[] = {
+    OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TAG, tag, sizeof(tag)),
+    OSSL_PARAM_END,
+  };
+  if (EVP_CIPHER_CTX_set_params(ctx, params) != 1) {
     return ECE_ERROR_DECRYPT;
   }
 
@@ -71,7 +76,7 @@ ece_decrypt_record(EVP_CIPHER_CTX* ctx, const uint8_t* key, const uint8_t* iv,
 
   // Since we're using a stream cipher, finalization shouldn't write out any
   // bytes.
-  assert(EVP_CIPHER_CTX_block_size(ctx) == 1);
+  assert(EVP_CIPHER_CTX_get_block_size(ctx) == 1);
   if (EVP_DecryptFinal_ex(ctx, NULL, &chunkLen) != 1) {
     return ECE_ERROR_DECRYPT;
   }
@@ -90,6 +95,7 @@ ece_decrypt_records(const uint8_t* key, const uint8_t* nonce, uint32_t rs,
                     size_t* plaintextLen) {
   int err = ECE_OK;
 
+  EVP_CIPHER* cipher = NULL;
   EVP_CIPHER_CTX* ctx = NULL;
 
   // Make sure the plaintext array is large enough to hold the full plaintext.
@@ -103,6 +109,11 @@ ece_decrypt_records(const uint8_t* key, const uint8_t* nonce, uint32_t rs,
     goto end;
   }
 
+  cipher = EVP_CIPHER_fetch(NULL, "AES-128-GCM", NULL);
+  if (!cipher) {
+    err = ECE_ERROR_DECRYPT;
+    goto end;
+  }
   ctx = EVP_CIPHER_CTX_new();
   if (!ctx) {
     err = ECE_ERROR_OUT_OF_MEMORY;
@@ -139,7 +150,7 @@ ece_decrypt_records(const uint8_t* key, const uint8_t* nonce, uint32_t rs,
     ece_generate_iv(nonce, counter, iv);
 
     // Decrypt the record.
-    err = ece_decrypt_record(ctx, key, iv, &ciphertext[ciphertextStart],
+    err = ece_decrypt_record(ctx, cipher, key, iv, &ciphertext[ciphertextStart],
                              recordLen, &plaintext[plaintextStart]);
     if (err) {
       goto end;
@@ -167,6 +178,7 @@ ece_decrypt_records(const uint8_t* key, const uint8_t* nonce, uint32_t rs,
 
 end:
   EVP_CIPHER_CTX_free(ctx);
+  EVP_CIPHER_free(cipher);
   return err;
 }
 
@@ -184,8 +196,8 @@ ece_webpush_decrypt(const uint8_t* rawRecvPrivKey, size_t rawRecvPrivKeyLen,
                     uint8_t* plaintext, size_t* plaintextLen) {
   int err = ECE_OK;
 
-  EC_KEY* recvPrivKey = NULL;
-  EC_KEY* senderPubKey = NULL;
+  EVP_PKEY* recvPrivKey = NULL;
+  EVP_PKEY* senderPubKey = NULL;
 
   if (authSecretLen != ECE_WEBPUSH_AUTH_SECRET_LENGTH) {
     err = ECE_ERROR_INVALID_AUTH_SECRET;
@@ -229,8 +241,8 @@ ece_webpush_decrypt(const uint8_t* rawRecvPrivKey, size_t rawRecvPrivKeyLen,
                             unpad, plaintext, plaintextLen);
 
 end:
-  EC_KEY_free(recvPrivKey);
-  EC_KEY_free(senderPubKey);
+  EVP_PKEY_free(recvPrivKey);
+  EVP_PKEY_free(senderPubKey);
   return err;
 }
 
@@ -287,27 +299,19 @@ ece_webpush_generate_keys(uint8_t* rawRecvPrivKey, size_t rawRecvPrivKeyLen,
                           uint8_t* rawRecvPubKey, size_t rawRecvPubKeyLen,
                           uint8_t* authSecret, size_t authSecretLen) {
   int err = ECE_OK;
-  EC_KEY* subKey = NULL;
 
   // Generate a public-private ECDH key pair for the push subscription.
-  subKey = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  EVP_PKEY* subKey = ece_generate_key();
   if (!subKey) {
-    err = ECE_ERROR_OUT_OF_MEMORY;
-    goto end;
-  }
-  if (EC_KEY_generate_key(subKey) != 1) {
     err = ECE_ERROR_GENERATE_KEYS;
     goto end;
   }
 
-  if (!EC_KEY_priv2oct(subKey, rawRecvPrivKey, rawRecvPrivKeyLen)) {
+  if (!ece_export_private_key(subKey, rawRecvPrivKey, rawRecvPrivKeyLen)) {
     err = ECE_ERROR_INVALID_PRIVATE_KEY;
     goto end;
   }
-  const EC_GROUP* subGrp = EC_KEY_get0_group(subKey);
-  const EC_POINT* rawSubPubKeyPt = EC_KEY_get0_public_key(subKey);
-  if (!EC_POINT_point2oct(subGrp, rawSubPubKeyPt, POINT_CONVERSION_UNCOMPRESSED,
-                          rawRecvPubKey, rawRecvPubKeyLen, NULL)) {
+  if (!ece_export_public_key(subKey, rawRecvPubKey, rawRecvPubKeyLen)) {
     err = ECE_ERROR_INVALID_PUBLIC_KEY;
     goto end;
   }
@@ -319,7 +323,7 @@ ece_webpush_generate_keys(uint8_t* rawRecvPrivKey, size_t rawRecvPrivKeyLen,
   }
 
 end:
-  EC_KEY_free(subKey);
+  EVP_PKEY_free(subKey);
   return err;
 }
 

@@ -22,6 +22,11 @@ function(expect_token case_name)
   if(NOT output MATCHES "(^|\n)Token: ${expected_header}\\.${expected_claims}\\.([A-Za-z0-9_-]+)(\n|$)")
     message(FATAL_ERROR "Wrong JWT header, claims, or signature format for `${case_name}`")
   endif()
+  # The raw ES256 signature is 64 bytes, or 86 characters encoded with unpadded Base64url.
+  string(LENGTH "${CMAKE_MATCH_2}" signature_length)
+  if(NOT signature_length EQUAL 86)
+    message(FATAL_ERROR "Wrong ES256 signature length for `${case_name}`: got ${signature_length}; want 86")
+  endif()
   if(DEFINED expected_signature AND NOT CMAKE_MATCH_2 STREQUAL expected_signature)
     message(FATAL_ERROR "Wrong JWT signature for `${case_name}`: got ${CMAKE_MATCH_2}; want ${expected_signature}")
   endif()
@@ -78,6 +83,8 @@ expect_failure("a 33-byte key" -a "${audience}" -e "${expiry}" -s "${subject}"
   -k AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB)
 expect_failure("the zero scalar" -a "${audience}" -e "${expiry}" -s "${subject}"
   -k AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)
+expect_failure("an out-of-range scalar" -a "${audience}" -e "${expiry}" -s "${subject}"
+  -k __________________________________________8)
 expect_failure("a missing audience" -e "${expiry}" -s "${subject}")
 expect_failure("a missing expiry" -a "${audience}" -s "${subject}")
 expect_failure("a missing subject" -a "${audience}" -e "${expiry}")

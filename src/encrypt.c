@@ -7,9 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <openssl/ec.h>
+#include <openssl/core_names.h>
 #include <openssl/evp.h>
-#include <openssl/obj_mac.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 typedef size_t (*min_block_pad_length_t)(size_t padLen, size_t maxBlockLen);
@@ -177,7 +177,7 @@ ece_aesgcm_encrypt_block(EVP_CIPHER_CTX* ctx, const uint8_t* blockPlaintext,
 // change depending on the scheme.
 static int
 ece_webpush_encrypt_plaintext(
-  EC_KEY* senderPrivKey, EC_KEY* recvPubKey, const uint8_t* authSecret,
+  EVP_PKEY* senderPrivKey, EVP_PKEY* recvPubKey, const uint8_t* authSecret,
   size_t authSecretLen, const uint8_t* salt, size_t saltLen, uint32_t rs,
   size_t padSize, size_t padLen, const uint8_t* plaintext, size_t plaintextLen,
   derive_key_and_nonce_t deriveKeyAndNonce,
@@ -186,6 +186,7 @@ ece_webpush_encrypt_plaintext(
 
   int err = ECE_OK;
 
+  EVP_CIPHER* cipher = NULL;
   EVP_CIPHER_CTX* ctx = NULL;
 
   if (authSecretLen != ECE_WEBPUSH_AUTH_SECRET_LENGTH) {
@@ -213,6 +214,11 @@ ece_webpush_encrypt_plaintext(
     goto end;
   }
 
+  cipher = EVP_CIPHER_fetch(NULL, "AES-128-GCM", NULL);
+  if (!cipher) {
+    err = ECE_ERROR_ENCRYPT;
+    goto end;
+  }
   ctx = EVP_CIPHER_CTX_new();
   if (!ctx) {
     err = ECE_ERROR_OUT_OF_MEMORY;
@@ -308,7 +314,7 @@ ece_webpush_encrypt_plaintext(
     uint8_t iv[ECE_NONCE_LENGTH];
     ece_generate_iv(nonce, counter, iv);
 
-    if (EVP_EncryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, key, iv) != 1) {
+    if (EVP_EncryptInit_ex2(ctx, cipher, key, iv, NULL) != 1) {
       err = ECE_ERROR_ENCRYPT;
       goto end;
     }
@@ -324,15 +330,20 @@ ece_webpush_encrypt_plaintext(
     // OpenSSL requires us to finalize the encryption, but, since we're using a
     // stream cipher, finalization shouldn't write out any bytes.
     int chunkLen = -1;
-    assert(EVP_CIPHER_CTX_block_size(ctx) == 1);
+    assert(EVP_CIPHER_CTX_get_block_size(ctx) == 1);
     if (EVP_EncryptFinal_ex(ctx, NULL, &chunkLen) != 1) {
       err = ECE_ERROR_ENCRYPT;
       goto end;
     }
 
     // Append the authentication tag.
-    if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, ECE_TAG_LENGTH,
-                            &ciphertext[ciphertextEnd - ECE_TAG_LENGTH]) != 1) {
+    uint8_t* tag = &ciphertext[ciphertextEnd - ECE_TAG_LENGTH];
+    OSSL_PARAM params[] = {
+      OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TAG, tag, ECE_TAG_LENGTH),
+      OSSL_PARAM_END,
+    };
+    if (EVP_CIPHER_CTX_get_params(ctx, params) != 1 ||
+        params[0].return_size != ECE_TAG_LENGTH) {
       err = ECE_ERROR_ENCRYPT;
       goto end;
     }
@@ -352,13 +363,14 @@ ece_webpush_encrypt_plaintext(
 
 end:
   EVP_CIPHER_CTX_free(ctx);
+  EVP_CIPHER_free(cipher);
   return err;
 }
 
 // Encrypts a Web Push message using the "aes128gcm" scheme.
 static int
 ece_webpush_aes128gcm_encrypt_plaintext(
-  EC_KEY* senderPrivKey, EC_KEY* recvPubKey, const uint8_t* authSecret,
+  EVP_PKEY* senderPrivKey, EVP_PKEY* recvPubKey, const uint8_t* authSecret,
   size_t authSecretLen, const uint8_t* salt, size_t saltLen, uint32_t rs,
   size_t padLen, const uint8_t* plaintext, size_t plaintextLen,
   uint8_t* payload, size_t* payloadLen) {
@@ -376,10 +388,9 @@ ece_webpush_aes128gcm_encrypt_plaintext(
   memcpy(payload, salt, ECE_SALT_LENGTH);
   ece_write_uint32_be(&payload[ECE_SALT_LENGTH], rs);
   payload[ECE_SALT_LENGTH + 4] = ECE_WEBPUSH_PUBLIC_KEY_LENGTH;
-  if (!EC_POINT_point2oct(
-        EC_KEY_get0_group(senderPrivKey), EC_KEY_get0_public_key(senderPrivKey),
-        POINT_CONVERSION_UNCOMPRESSED, &payload[ECE_AES128GCM_HEADER_LENGTH],
-        ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL)) {
+  if (!ece_export_public_key(senderPrivKey,
+                             &payload[ECE_AES128GCM_HEADER_LENGTH],
+                             ECE_WEBPUSH_PUBLIC_KEY_LENGTH)) {
     return ECE_ERROR_ENCODE_PUBLIC_KEY;
   }
 
@@ -425,12 +436,12 @@ ece_webpush_aes128gcm_encrypt(const uint8_t* rawRecvPubKey,
                               uint8_t* payload, size_t* payloadLen) {
   int err = ECE_OK;
 
-  EC_KEY* recvPubKey = NULL;
-  EC_KEY* senderPrivKey = NULL;
+  EVP_PKEY* recvPubKey = NULL;
+  EVP_PKEY* senderPrivKey = NULL;
 
   // Generate a random salt.
   uint8_t salt[ECE_SALT_LENGTH];
-  if (RAND_bytes(salt, ECE_SALT_LENGTH) != 1) {
+  if (RAND_bytes(salt, sizeof(salt)) != 1) {
     err = ECE_ERROR_INVALID_SALT;
     goto end;
   }
@@ -443,24 +454,20 @@ ece_webpush_aes128gcm_encrypt(const uint8_t* rawRecvPubKey,
   }
 
   // Generate the sender ECDH key pair.
-  senderPrivKey = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  senderPrivKey = ece_generate_key();
   if (!senderPrivKey) {
-    err = ECE_ERROR_OUT_OF_MEMORY;
-    goto end;
-  }
-  if (EC_KEY_generate_key(senderPrivKey) != 1) {
     err = ECE_ERROR_INVALID_PRIVATE_KEY;
     goto end;
   }
 
   // Encrypt the message.
   err = ece_webpush_aes128gcm_encrypt_plaintext(
-    senderPrivKey, recvPubKey, authSecret, authSecretLen, salt, ECE_SALT_LENGTH,
+    senderPrivKey, recvPubKey, authSecret, authSecretLen, salt, sizeof(salt),
     rs, padLen, plaintext, plaintextLen, payload, payloadLen);
 
 end:
-  EC_KEY_free(recvPubKey);
-  EC_KEY_free(senderPrivKey);
+  EVP_PKEY_free(recvPubKey);
+  EVP_PKEY_free(senderPrivKey);
   return err;
 }
 
@@ -474,8 +481,8 @@ ece_webpush_aes128gcm_encrypt_with_keys(
 
   int err = ECE_OK;
 
-  EC_KEY* senderPrivKey = NULL;
-  EC_KEY* recvPubKey = NULL;
+  EVP_PKEY* senderPrivKey = NULL;
+  EVP_PKEY* recvPubKey = NULL;
 
   senderPrivKey = ece_import_private_key(rawSenderPrivKey, rawSenderPrivKeyLen);
   if (!senderPrivKey) {
@@ -493,8 +500,8 @@ ece_webpush_aes128gcm_encrypt_with_keys(
     padLen, plaintext, plaintextLen, payload, payloadLen);
 
 end:
-  EC_KEY_free(senderPrivKey);
-  EC_KEY_free(recvPubKey);
+  EVP_PKEY_free(senderPrivKey);
+  EVP_PKEY_free(recvPubKey);
   return err;
 }
 
@@ -519,8 +526,8 @@ ece_webpush_aesgcm_encrypt(const uint8_t* rawRecvPubKey,
                            uint8_t* ciphertext, size_t* ciphertextLen) {
   int err = ECE_OK;
 
-  EC_KEY* recvPubKey = NULL;
-  EC_KEY* senderPrivKey = NULL;
+  EVP_PKEY* recvPubKey = NULL;
+  EVP_PKEY* senderPrivKey = NULL;
 
   rs = ece_aesgcm_rs(rs);
   if (!rs) {
@@ -551,20 +558,14 @@ ece_webpush_aesgcm_encrypt(const uint8_t* rawRecvPubKey,
   }
 
   // Generate the sender ECDH key pair.
-  senderPrivKey = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  senderPrivKey = ece_generate_key();
   if (!senderPrivKey) {
-    err = ECE_ERROR_OUT_OF_MEMORY;
-    goto end;
-  }
-  if (EC_KEY_generate_key(senderPrivKey) != 1) {
     err = ECE_ERROR_INVALID_PRIVATE_KEY;
     goto end;
   }
 
-  if (!EC_POINT_point2oct(EC_KEY_get0_group(senderPrivKey),
-                          EC_KEY_get0_public_key(senderPrivKey),
-                          POINT_CONVERSION_UNCOMPRESSED, rawSenderPubKey,
-                          rawSenderPubKeyLen, NULL)) {
+  if (!ece_export_public_key(senderPrivKey, rawSenderPubKey,
+                             rawSenderPubKeyLen)) {
     err = ECE_ERROR_ENCODE_PUBLIC_KEY;
     goto end;
   }
@@ -577,8 +578,8 @@ ece_webpush_aesgcm_encrypt(const uint8_t* rawRecvPubKey,
     ciphertextLen);
 
 end:
-  EC_KEY_free(recvPubKey);
-  EC_KEY_free(senderPrivKey);
+  EVP_PKEY_free(recvPubKey);
+  EVP_PKEY_free(senderPrivKey);
   return err;
 }
 
@@ -593,8 +594,8 @@ ece_webpush_aesgcm_encrypt_with_keys(
 
   int err = ECE_OK;
 
-  EC_KEY* senderPrivKey = NULL;
-  EC_KEY* recvPubKey = NULL;
+  EVP_PKEY* senderPrivKey = NULL;
+  EVP_PKEY* recvPubKey = NULL;
 
   rs = ece_aesgcm_rs(rs);
   if (!rs) {
@@ -613,10 +614,8 @@ ece_webpush_aesgcm_encrypt_with_keys(
     goto end;
   }
 
-  if (!EC_POINT_point2oct(EC_KEY_get0_group(senderPrivKey),
-                          EC_KEY_get0_public_key(senderPrivKey),
-                          POINT_CONVERSION_UNCOMPRESSED, rawSenderPubKey,
-                          rawSenderPubKeyLen, NULL)) {
+  if (!ece_export_public_key(senderPrivKey, rawSenderPubKey,
+                             rawSenderPubKeyLen)) {
     err = ECE_ERROR_ENCODE_PUBLIC_KEY;
     goto end;
   }
@@ -629,7 +628,7 @@ ece_webpush_aesgcm_encrypt_with_keys(
     ciphertextLen);
 
 end:
-  EC_KEY_free(senderPrivKey);
-  EC_KEY_free(recvPubKey);
+  EVP_PKEY_free(senderPrivKey);
+  EVP_PKEY_free(recvPubKey);
   return err;
 }

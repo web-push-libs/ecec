@@ -6,7 +6,7 @@
 
 #include <openssl/bn.h>
 #include <openssl/ec.h>
-#include <openssl/obj_mac.h>
+#include <openssl/evp.h>
 #include <openssl/sha.h>
 
 #include <ece.h>
@@ -178,7 +178,7 @@ end:
 // Signs a signature base string with the given `key`, and returns the raw
 // signature.
 static uint8_t*
-vapid_sign(EC_KEY* key, const void* sigBase, size_t sigBaseLen,
+vapid_sign(EVP_PKEY* key, const void* sigBase, size_t sigBaseLen,
            size_t* sigLen) {
   ECDSA_SIG* sig = NULL;
   const BIGNUM* r;
@@ -187,12 +187,19 @@ vapid_sign(EC_KEY* key, const void* sigBase, size_t sigBaseLen,
 
   // Our algorithm is "ES256", so we compute the SHA-256 digest.
   uint8_t digest[SHA256_DIGEST_LENGTH];
-  SHA256(sigBase, sigBaseLen, digest);
+  if (!SHA256(sigBase, sigBaseLen, digest)) {
+    return NULL;
+  }
 
-  // OpenSSL has an `ECDSA_sign` function that writes a DER-encoded ASN.1
-  // structure. We use `ECDSA_do_sign` instead because we want to write
-  // `r` and `s` directly.
-  sig = ECDSA_do_sign(digest, SHA256_DIGEST_LENGTH, key);
+  // OpenSSL's `EVP_DigestSign*` API returns a DER-encoded signature. We use
+  // the (deprecated) `ECDSA_do_sign` here instead, so we can write `r` and `s`
+  // directly in the JWS format.
+  EC_KEY* ecKey = EVP_PKEY_get1_EC_KEY(key);
+  if (!ecKey) {
+    return NULL;
+  }
+  sig = ECDSA_do_sign(digest, sizeof(digest), ecKey);
+  EC_KEY_free(ecKey);
   if (!sig) {
     goto end;
   }
@@ -222,7 +229,7 @@ end:
 // Builds a signed Vapid token to include in the `Authorization` header. The
 // token is null-terminated.
 static char*
-vapid_build_token(EC_KEY* key, const char* aud, size_t audLen, uint32_t exp,
+vapid_build_token(EVP_PKEY* key, const char* aud, size_t audLen, uint32_t exp,
                   const char* sub, size_t subLen) {
   char* sigBase = NULL;
   uint8_t* sig = NULL;
@@ -270,7 +277,7 @@ end:
   return token;
 }
 
-static EC_KEY*
+static EVP_PKEY*
 vapid_import_private_key(const char* b64PrivKey) {
   uint8_t rawPrivKey[ECE_WEBPUSH_PRIVATE_KEY_LENGTH];
   if (ece_base64url_decode(b64PrivKey, strlen(b64PrivKey),
@@ -279,36 +286,27 @@ vapid_import_private_key(const char* b64PrivKey) {
     return NULL;
   }
 
-  EC_KEY* key = ece_import_private_key(rawPrivKey, sizeof(rawPrivKey));
-  if (key && EC_KEY_check_key(key) != 1) {
-    EC_KEY_free(key);
-    return NULL;
-  }
-  return key;
-}
-
-static EC_KEY*
-vapid_generate_keys(void) {
-  EC_KEY* key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+  EVP_PKEY* key = ece_import_private_key(rawPrivKey, sizeof(rawPrivKey));
   if (!key) {
     return NULL;
   }
-  if (EC_KEY_generate_key(key) != 1) {
-    EC_KEY_free(key);
-    return NULL;
+  EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_pkey(NULL, key, NULL);
+  if (!ctx || EVP_PKEY_pairwise_check(ctx) != 1) {
+    EVP_PKEY_free(key);
+    key = NULL;
   }
+  EVP_PKEY_CTX_free(ctx);
   return key;
 }
 
 static char*
-vapid_export_private_key(EC_KEY* key) {
+vapid_export_private_key(const EVP_PKEY* key) {
   uint8_t rawPrivKey[ECE_WEBPUSH_PRIVATE_KEY_LENGTH];
-  if (!EC_KEY_priv2oct(key, rawPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH)) {
+  if (!ece_export_private_key(key, rawPrivKey, sizeof(rawPrivKey))) {
     return NULL;
   }
-  size_t b64PrivKeyLen =
-    ece_base64url_encode(rawPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
-                         ECE_BASE64URL_OMIT_PADDING, NULL, 0);
+  size_t b64PrivKeyLen = ece_base64url_encode(
+    rawPrivKey, sizeof(rawPrivKey), ECE_BASE64URL_OMIT_PADDING, NULL, 0);
   if (!b64PrivKeyLen) {
     return NULL;
   }
@@ -316,29 +314,26 @@ vapid_export_private_key(EC_KEY* key) {
   if (!b64PrivKey) {
     return NULL;
   }
-  ece_base64url_encode(rawPrivKey, ECE_WEBPUSH_PRIVATE_KEY_LENGTH,
+  ece_base64url_encode(rawPrivKey, sizeof(rawPrivKey),
                        ECE_BASE64URL_OMIT_PADDING, b64PrivKey, b64PrivKeyLen);
   b64PrivKey[b64PrivKeyLen] = '\0';
   return b64PrivKey;
 }
 
 static char*
-vapid_export_public_key(EC_KEY* key) {
+vapid_export_public_key(const EVP_PKEY* key) {
   uint8_t rawPubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
-  if (!EC_POINT_point2oct(EC_KEY_get0_group(key), EC_KEY_get0_public_key(key),
-                          POINT_CONVERSION_UNCOMPRESSED, rawPubKey,
-                          ECE_WEBPUSH_PUBLIC_KEY_LENGTH, NULL)) {
+  if (!ece_export_public_key(key, rawPubKey, sizeof(rawPubKey))) {
     return NULL;
   }
-  size_t b64PubKeyLen =
-    ece_base64url_encode(rawPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH,
-                         ECE_BASE64URL_OMIT_PADDING, NULL, 0);
+  size_t b64PubKeyLen = ece_base64url_encode(
+    rawPubKey, sizeof(rawPubKey), ECE_BASE64URL_OMIT_PADDING, NULL, 0);
   char* b64PubKey = malloc(b64PubKeyLen + 1);
   if (!b64PubKey) {
     return NULL;
   }
-  ece_base64url_encode(rawPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH,
-                       ECE_BASE64URL_OMIT_PADDING, b64PubKey, b64PubKeyLen);
+  ece_base64url_encode(rawPubKey, sizeof(rawPubKey), ECE_BASE64URL_OMIT_PADDING,
+                       b64PubKey, b64PubKeyLen);
   b64PubKey[b64PubKeyLen] = '\0';
   return b64PubKey;
 }
@@ -355,7 +350,7 @@ main(int argc, char** argv) {
   char* aud = NULL;
   uint32_t exp = 0;
   char* sub = NULL;
-  EC_KEY* key = NULL;
+  EVP_PKEY* key = NULL;
 
   char* b64PrivKey = NULL;
   char* b64PubKey = NULL;
@@ -383,7 +378,7 @@ main(int argc, char** argv) {
       break;
 
     case 'k':
-      EC_KEY_free(key);
+      EVP_PKEY_free(key);
       key = vapid_import_private_key(optarg);
       if (!key) {
         fprintf(stderr, "vapid: Invalid EC private key\n");
@@ -405,7 +400,7 @@ main(int argc, char** argv) {
     goto end;
   }
   if (!key) {
-    key = vapid_generate_keys();
+    key = ece_generate_key();
     if (!key) {
       fprintf(stderr, "vapid: Error generating EC keys\n");
       ok = false;
@@ -440,7 +435,7 @@ main(int argc, char** argv) {
   printf("Token: %s\n", token);
 
 end:
-  EC_KEY_free(key);
+  EVP_PKEY_free(key);
   free(b64PrivKey);
   free(b64PubKey);
   free(token);

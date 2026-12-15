@@ -43,10 +43,7 @@ target_link_libraries(ece-keygen PRIVATE ece)
 add_executable(vapid EXCLUDE_FROM_ALL tool/vapid.c)
 target_include_directories(vapid PRIVATE src)
 target_link_libraries(vapid PRIVATE ece OpenSSL::Crypto)
-
-# Silence warnings for EC APIs deprecated in OpenSSL 3.0.
-target_compile_definitions(ece PRIVATE OPENSSL_API_COMPAT=0x10100000L)
-target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L)
+target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L) # For `ECDSA_do_sign`.
 
 # Tests.
 enable_testing()
@@ -59,6 +56,7 @@ add_executable(ece-test EXCLUDE_FROM_ALL
   test/length/aesgcm.c
   test/base64url.c
   test/e2e.c
+  test/keys.c
   test/params.c
   test/test.c)
 target_include_directories(ece-test PRIVATE test)
@@ -86,7 +84,6 @@ if(ECE_LIBFUZZER_ARCHIVE)
   set_target_properties(ece-fuzz PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD ON)
   target_include_directories(ece-fuzz PRIVATE include ${OPENSSL_INCLUDE_DIR})
   target_link_libraries(ece-fuzz PRIVATE "${ECE_LIBFUZZER_ARCHIVE}" ${OPENSSL_LIBRARIES})
-  target_compile_definitions(ece-fuzz PRIVATE OPENSSL_API_COMPAT=0x10100000L)
   # Build with ASan and UBSan checks, and link their runtimes.
   target_compile_options(ece-fuzz PRIVATE
     -fsanitize=fuzzer-no-link,address,undefined

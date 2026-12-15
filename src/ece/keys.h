@@ -4,10 +4,11 @@
 extern "C" {
 #endif
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#include <openssl/ec.h>
+#include <openssl/types.h>
 
 #define ECE_AES_KEY_LENGTH 16
 #define ECE_NONCE_LENGTH 12
@@ -41,8 +42,8 @@ typedef enum ece_mode_e {
   ECE_MODE_DECRYPT,
 } ece_mode_t;
 
-typedef int (*derive_key_and_nonce_t)(ece_mode_t mode, EC_KEY* localKey,
-                                      EC_KEY* remoteKey,
+typedef int (*derive_key_and_nonce_t)(ece_mode_t mode, EVP_PKEY* localKey,
+                                      EVP_PKEY* remoteKey,
                                       const uint8_t* authSecret,
                                       size_t authSecretLen, const uint8_t* salt,
                                       size_t saltLen, uint8_t* key,
@@ -52,15 +53,27 @@ typedef int (*derive_key_and_nonce_t)(ece_mode_t mode, EC_KEY* localKey,
 void
 ece_generate_iv(const uint8_t* nonce, uint64_t counter, uint8_t* iv);
 
-// Inflates a raw ECDH private key into an OpenSSL `EC_KEY` containing a
-// private and public key pair. Returns `NULL` on error.
-EC_KEY*
+// Generates a P-256 key pair. Returns `NULL` on error.
+EVP_PKEY*
+ece_generate_key(void);
+
+// Imports a raw P-256 private key and computes its public key.
+// Returns `NULL` on error.
+EVP_PKEY*
 ece_import_private_key(const uint8_t* rawKey, size_t rawKeyLen);
 
-// Inflates a raw ECDH public key into an `EC_KEY` containing a public key.
-// Returns `NULL` on error.
-EC_KEY*
+// Imports an encoded P-256 public key. Returns `NULL` on error.
+EVP_PKEY*
 ece_import_public_key(const uint8_t* rawKey, size_t rawKeyLen);
+
+// Writes the P-256 private scalar as a 32-byte big-endian integer.
+// Returns `false` on error.
+bool
+ece_export_private_key(const EVP_PKEY* key, uint8_t* rawKey, size_t rawKeyLen);
+
+// Writes the uncompressed P-256 public key. Returns `false` on error.
+bool
+ece_export_public_key(const EVP_PKEY* key, uint8_t* rawKey, size_t rawKeyLen);
 
 // Derives the "aes128gcm" content encryption key and nonce.
 int
@@ -71,8 +84,8 @@ ece_aes128gcm_derive_key_and_nonce(const uint8_t* salt, size_t saltLen,
 // Derives the "aes128gcm" decryption key and nonce given the receiver private
 // key, sender public key, authentication secret, and sender salt.
 int
-ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
-                                           EC_KEY* remoteKey,
+ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EVP_PKEY* localKey,
+                                           EVP_PKEY* remoteKey,
                                            const uint8_t* authSecret,
                                            size_t authSecretLen,
                                            const uint8_t* salt, size_t saltLen,
@@ -81,8 +94,8 @@ ece_webpush_aes128gcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* localKey,
 // Derives the "aesgcm" decryption key and nonce given the receiver private key,
 // sender public key, authentication secret, and sender salt.
 int
-ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EC_KEY* recvPrivKey,
-                                        EC_KEY* senderPubKey,
+ece_webpush_aesgcm_derive_key_and_nonce(ece_mode_t mode, EVP_PKEY* localKey,
+                                        EVP_PKEY* remoteKey,
                                         const uint8_t* authSecret,
                                         size_t authSecretLen,
                                         const uint8_t* salt, size_t saltLen,

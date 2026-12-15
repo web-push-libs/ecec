@@ -61,6 +61,9 @@ void
 test_webpush_aes128gcm_encrypt_ok(void);
 
 void
+test_webpush_aes128gcm_encrypt_invalid_keys(void);
+
+void
 test_webpush_aes128gcm_encrypt_invalid_salt(void);
 
 void
@@ -73,10 +76,16 @@ void
 test_webpush_aes128gcm_decrypt_ok(void);
 
 void
+test_webpush_aes128gcm_decrypt_invalid_final_tag(void);
+
+void
 test_aes128gcm_decrypt_err(void);
 
 void
 test_webpush_aes128gcm_decrypt_err(void);
+
+void
+test_webpush_generate_keys_err(void);
 
 void
 test_webpush_aes128gcm_round_trip_full(void);
