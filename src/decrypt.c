@@ -3,9 +3,11 @@
 #include "ece/trailer.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <string.h>
 
 #include <openssl/evp.h>
+#include <openssl/obj_mac.h>
 #include <openssl/rand.h>
 
 typedef int (*unpad_t)(uint8_t* block, bool lastRecord, size_t* blockLen);

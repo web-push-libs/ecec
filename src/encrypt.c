@@ -3,11 +3,13 @@
 #include "ece/trailer.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <openssl/ec.h>
 #include <openssl/evp.h>
+#include <openssl/obj_mac.h>
 #include <openssl/rand.h>
 
 typedef size_t (*min_block_pad_length_t)(size_t padLen, size_t maxBlockLen);

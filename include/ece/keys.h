@@ -4,6 +4,9 @@
 extern "C" {
 #endif
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include <openssl/ec.h>
 
 #define ECE_AES_KEY_LENGTH 16

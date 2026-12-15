@@ -2,11 +2,13 @@
 #include "ece.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
+#include <openssl/obj_mac.h>
 
 // Writes an unsigned 16-bit integer in network byte order.
 static inline void
