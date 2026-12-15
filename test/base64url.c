@@ -141,6 +141,9 @@ test_base64url_encode(void) {
     ece_assert(actualBase64Len == t.base64Len,
                "Got length %zu for `%s` with padding policy %d; want %zu",
                actualBase64Len, t.base64, t.paddingPolicy, t.base64Len);
+    ece_assert(!memcmp(base64, t.base64, t.base64Len),
+               "Wrong output for `%s` with padding policy %d", t.base64,
+               t.paddingPolicy);
 
     free(base64);
   }
