@@ -12,12 +12,16 @@ main(void) {
   test_webpush_aesgcm_headers_extract_params_ok();
   test_webpush_aesgcm_headers_extract_params_err();
 
+  test_aesgcm_ciphertext_max_length();
+  test_aesgcm_plaintext_max_length();
   test_webpush_aesgcm_encrypt_ok();
   test_webpush_aesgcm_encrypt_pad();
   test_webpush_aesgcm_decrypt_ok();
   test_webpush_aesgcm_decrypt_err();
   test_webpush_aesgcm_decrypt_rs_boundary();
 
+  test_aes128gcm_payload_max_length();
+  test_aes128gcm_plaintext_max_length();
   test_webpush_aes128gcm_encrypt_ok();
   test_webpush_aes128gcm_encrypt_invalid_salt();
   test_webpush_aes128gcm_encrypt_pad();

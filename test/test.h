@@ -31,6 +31,12 @@ void
 test_webpush_aesgcm_headers_extract_params_err(void);
 
 void
+test_aesgcm_ciphertext_max_length(void);
+
+void
+test_aesgcm_plaintext_max_length(void);
+
+void
 test_webpush_aesgcm_encrypt_ok(void);
 
 void
@@ -44,6 +50,12 @@ test_webpush_aesgcm_decrypt_err(void);
 
 void
 test_webpush_aesgcm_decrypt_rs_boundary(void);
+
+void
+test_aes128gcm_payload_max_length(void);
+
+void
+test_aes128gcm_plaintext_max_length(void);
 
 void
 test_webpush_aes128gcm_encrypt_ok(void);

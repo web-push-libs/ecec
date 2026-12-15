@@ -65,6 +65,8 @@ set(ECE_TEST_SOURCES
   test/decrypt/aesgcm.c
   test/encrypt/aes128gcm.c
   test/encrypt/aesgcm.c
+  test/length/aes128gcm.c
+  test/length/aesgcm.c
   test/base64url.c
   test/e2e.c
   test/params.c
