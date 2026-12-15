@@ -23,9 +23,11 @@ add_library(ece ${ECE_SOURCES})
 if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
   set_property(TARGET ece PROPERTY POSITION_INDEPENDENT_CODE ON)
 endif()
+# Bump `SOVERSION` only for ABI-incompatible changes to the shared library.
 set_target_properties(ece PROPERTIES
   OUTPUT_NAME ece
-  VERSION "${ECE_VERSION}")
+  VERSION "${PROJECT_VERSION}"
+  SOVERSION 0)
 target_include_directories(ece
   PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>

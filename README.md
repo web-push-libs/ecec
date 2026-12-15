@@ -343,10 +343,13 @@ cmake --build build
 ```
 
 > [!TIP]
-> If CMake can't find your OpenSSL installation, set the `OPENSSL_ROOT_DIR` variable explicitly:
+> If CMake can't find your OpenSSL installation, pass `-DOPENSSL_ROOT_DIR=...`:
+>
 > ```shell
 > cmake -S . -B build -DOPENSSL_ROOT_DIR=/path/to/openssl
 > ```
+>
+> The default build produces a static library. To build a shared library instead, pass `-DBUILD_SHARED_LIBS=ON`.
 
 To build the decryption tool:
 
