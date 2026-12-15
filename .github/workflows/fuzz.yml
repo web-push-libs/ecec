@@ -1,0 +1,78 @@
+name: Fuzz
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'fuzz/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/fuzz.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build image
+    runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+      image-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build fuzz image
+        run: docker build --file fuzz/Dockerfile --tag ecec-fuzz .
+
+      - name: Discover fuzz targets
+        id: targets
+        shell: bash
+        run: |
+          targets=$(docker run --rm ecec-fuzz | jq -cneR '[inputs] | select(length > 0)')
+          printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+
+      - name: Save fuzz image
+        run: docker image save --output "$RUNNER_TEMP/ecec-fuzz.tar" ecec-fuzz
+
+      - name: Upload fuzz image
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: ecec-fuzz-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ecec-fuzz.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  run:
+    name: Fuzz / ${{ matrix.target }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.build.outputs.targets) }}
+
+    steps:
+      - name: Download fuzz image
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.image-artifact-id }}
+          path: ${{ runner.temp }}
+
+      - name: Load fuzz image
+        run: docker image load --input "$RUNNER_TEMP/ecec-fuzz.tar"
+
+      - name: Run fuzzer
+        timeout-minutes: 3
+        env:
+          FUZZ_TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm ecec-fuzz "$FUZZ_TARGET" \
+            -max_total_time=60 -verbosity=0 -print_final_stats=1
