@@ -328,7 +328,7 @@ free(plaintext);
 ### Dependencies
 
 * [OpenSSL](https://www.openssl.org/) 1.1.0 or higher
-* [CMake](https://cmake.org/) 3.18 or higher
+* [CMake](https://cmake.org/) 3.20 or higher
 * A C99-capable compiler, like [Clang](https://clang.llvm.org/) 3.4, [GCC](https://gcc.gnu.org/) 4.6, or [Visual Studio](https://www.visualstudio.com/vs/community/) 2017 with the ["Desktop development with C++"](https://learn.microsoft.com/en-us/cpp/build/vscpp-step-0-installation) workload installed
 
 ### macOS and \*nix
