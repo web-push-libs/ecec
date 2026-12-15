@@ -3,13 +3,11 @@ project(ece VERSION 0.9.2 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS OFF)
-set(C_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 
 include(GNUInstallDirs)
 
-find_package(OpenSSL 1.1.0 REQUIRED)
-
-enable_testing()
+find_package(OpenSSL 1.1.0 REQUIRED COMPONENTS Crypto)
 
 set(ECE_SOURCES
   src/base64url.c
@@ -25,34 +23,28 @@ if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
 endif()
 # Bump `SOVERSION` only for ABI-incompatible changes to the shared library.
 set_target_properties(ece PROPERTIES
-  OUTPUT_NAME ece
   VERSION "${PROJECT_VERSION}"
-  SOVERSION 0)
+  SOVERSION 0
+  WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_include_directories(ece
   PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-  PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-  PUBLIC ${OPENSSL_INCLUDE_DIR})
-target_link_libraries(ece
-  PUBLIC ${OPENSSL_LIBRARIES})
+  PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(ece PRIVATE OpenSSL::Crypto)
 if(DEFINED ENV{COVERAGE})
   target_compile_options(ece PUBLIC "-fprofile-arcs;-ftest-coverage")
   target_link_libraries(ece PUBLIC --coverage)
 endif()
 
-add_executable(ece-decrypt tool/decrypt.c)
-set_target_properties(ece-decrypt PROPERTIES EXCLUDE_FROM_ALL 1)
-target_include_directories(ece-decrypt PRIVATE tool)
+# Optional command-line tools.
+add_executable(ece-decrypt EXCLUDE_FROM_ALL tool/decrypt.c)
 target_link_libraries(ece-decrypt PRIVATE ece)
 
-add_executable(ece-keygen tool/keygen.c)
-set_target_properties(ece-keygen PROPERTIES EXCLUDE_FROM_ALL 1)
-target_include_directories(ece-keygen PRIVATE tool)
+add_executable(ece-keygen EXCLUDE_FROM_ALL tool/keygen.c)
 target_link_libraries(ece-keygen PRIVATE ece)
 
-add_executable(vapid tool/vapid.c)
-set_target_properties(vapid PROPERTIES EXCLUDE_FROM_ALL 1)
-target_include_directories(vapid PRIVATE tool)
-target_link_libraries(vapid PRIVATE ece)
+add_executable(vapid EXCLUDE_FROM_ALL tool/vapid.c)
+target_include_directories(vapid PRIVATE src)
+target_link_libraries(vapid PRIVATE ece OpenSSL::Crypto)
 
 if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0")
   # Silence deprecation warnings for OpenSSL 1.1.0 EC APIs in OpenSSL 3.0+.
@@ -60,7 +52,9 @@ if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0")
   target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L)
 endif()
 
-set(ECE_TEST_SOURCES
+# Tests.
+enable_testing()
+add_executable(ece-test EXCLUDE_FROM_ALL
   test/decrypt/aes128gcm.c
   test/decrypt/aesgcm.c
   test/encrypt/aes128gcm.c
@@ -71,12 +65,8 @@ set(ECE_TEST_SOURCES
   test/e2e.c
   test/params.c
   test/test.c)
-add_executable(ece-test ${ECE_TEST_SOURCES})
-set_target_properties(ece-test PROPERTIES EXCLUDE_FROM_ALL 1)
-target_include_directories(ece-test
-  PRIVATE test)
-target_link_libraries(ece-test
-  PRIVATE ece)
+target_include_directories(ece-test PRIVATE test)
+target_link_libraries(ece-test PRIVATE ece)
 add_test(NAME ece-test COMMAND ece-test)
 add_custom_target(check COMMAND ${CMAKE_CTEST_COMMAND}
   -C $<CONFIG> --output-on-failure)
