@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-#include <openssl/rand.h>
-
 typedef struct webpush_aes128gcm_encrypt_ok_test_s {
   const char* desc;
   const char* payload;
@@ -334,7 +332,8 @@ test_webpush_aes128gcm_encrypt_invalid_salt(void) {
 
 void
 test_webpush_aes128gcm_encrypt_pad(void) {
-  static const uint32_t maxRs = 128;
+  enum { maxRs = 128 };
+  static const uint8_t plaintext[maxRs] = {0};
 
   const void* senderPrivKey = "\xac\xae\xc1\xc3\x7c\x30\x7c\xb9\x02\x8f\xbb\xd9"
                               "\xc7\xf3\xc6\x89\x26\x60\x08\x95\x9a\x5e\xd4\x03"
@@ -352,12 +351,8 @@ test_webpush_aes128gcm_encrypt_pad(void) {
   // For rs = `ECE_AES128GCM_MIN_RS`, we allow any amount of padding, because we
   // can only include one byte of data per record.
   for (uint32_t rs = ECE_AES128GCM_MIN_RS + 1; rs <= maxRs; rs++) {
-    // Generate a random plaintext.
-    size_t plaintextLen = (size_t)(rand() % (int) (maxRs - 1) + 1);
-    uint8_t* plaintext = calloc(plaintextLen, sizeof(uint8_t));
-    int ok = RAND_bytes(plaintext, (int) plaintextLen);
-    ece_assert(ok == 1, "Got %d generating plaintext for rs = %d", ok, rs);
-
+    // Decrease the plaintext length for each increase in record size.
+    size_t plaintextLen = maxRs - rs + 1;
     size_t maxPadLen = (rs - ECE_AES128GCM_MIN_RS) * (plaintextLen + 1);
 
     // Encrypting with the maximum padding length should succeed.
@@ -387,7 +382,6 @@ test_webpush_aes128gcm_encrypt_pad(void) {
                "Want error encrypting with rs = %d, padLen = %zu", rs,
                badPadLen);
 
-    free(plaintext);
     free(payload);
   }
 }
