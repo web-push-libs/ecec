@@ -19,7 +19,7 @@ ece_log(const char* funcName, int line, const char* expr, const char* format,
         ...);
 
 void
-test_aes128gcm_payload_extract_params_no_key_id(void);
+test_aes128gcm_payload_extract_params(void);
 
 void
 test_webpush_aesgcm_headers_from_params(void);
