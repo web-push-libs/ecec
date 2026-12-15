@@ -91,7 +91,9 @@ test_webpush_aesgcm_e2e(void) {
                       "day I'll know how far I'll go";
   size_t inputLen = strlen(input);
 
-  size_t ciphertextLen = ece_aesgcm_ciphertext_max_length(26, 6, inputLen);
+  const uint32_t encryptRs = 26;
+  size_t ciphertextLen =
+    ece_aesgcm_ciphertext_max_length(encryptRs, 6, inputLen);
   ece_assert(ciphertextLen == 162,
              "Got %zu for ciphertext max length; want 162", ciphertextLen);
 
@@ -101,7 +103,7 @@ test_webpush_aesgcm_e2e(void) {
   uint8_t encryptRawSenderPubKey[ECE_WEBPUSH_PUBLIC_KEY_LENGTH];
   err = ece_webpush_aesgcm_encrypt(
     rawRecvPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH, authSecret,
-    ECE_WEBPUSH_AUTH_SECRET_LENGTH, 26, 6, input, inputLen, encryptSalt,
+    ECE_WEBPUSH_AUTH_SECRET_LENGTH, encryptRs, 6, input, inputLen, encryptSalt,
     ECE_SALT_LENGTH, encryptRawSenderPubKey, ECE_WEBPUSH_PUBLIC_KEY_LENGTH,
     ciphertext, &ciphertextLen);
   ece_assert(!err, "Got %d encrypting plaintext", err);
@@ -112,7 +114,7 @@ test_webpush_aesgcm_e2e(void) {
   size_t encryptionHeaderLen = 0;
   err = ece_webpush_aesgcm_headers_from_params(
     encryptSalt, ECE_SALT_LENGTH, encryptRawSenderPubKey,
-    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, 14, NULL, &cryptoKeyHeaderLen, NULL,
+    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, encryptRs, NULL, &cryptoKeyHeaderLen, NULL,
     &encryptionHeaderLen);
   ece_assert(!err, "Got %d determining crypto header lengths", err);
 
@@ -120,8 +122,8 @@ test_webpush_aesgcm_e2e(void) {
   char* encryptionHeader = malloc(encryptionHeaderLen + 1);
   err = ece_webpush_aesgcm_headers_from_params(
     encryptSalt, ECE_SALT_LENGTH, encryptRawSenderPubKey,
-    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, 26, cryptoKeyHeader, &cryptoKeyHeaderLen,
-    encryptionHeader, &encryptionHeaderLen);
+    ECE_WEBPUSH_PUBLIC_KEY_LENGTH, encryptRs, cryptoKeyHeader,
+    &cryptoKeyHeaderLen, encryptionHeader, &encryptionHeaderLen);
   ece_assert(!err, "Got %d formatting crypto headers", err);
   cryptoKeyHeader[cryptoKeyHeaderLen] = '\0';
   encryptionHeader[encryptionHeaderLen] = '\0';
@@ -138,7 +140,8 @@ test_webpush_aesgcm_e2e(void) {
   ece_assert(!memcmp(encryptRawSenderPubKey, decryptRawSenderPubKey,
                      ECE_WEBPUSH_PUBLIC_KEY_LENGTH),
              "Wrong sender public key for `%s`", input);
-  ece_assert(rs == 26, "Got rs = %" PRIu32 "; want 26", rs);
+  ece_assert(rs == encryptRs, "Got rs = %" PRIu32 "; want %" PRIu32, rs,
+             encryptRs);
 
   size_t plaintextLen = ece_aesgcm_plaintext_max_length(rs, ciphertextLen);
   ece_assert(plaintextLen == 98, "Got %zu for plaintext max length; want 98",
