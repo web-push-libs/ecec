@@ -1,0 +1,9 @@
+*
+!CMakeLists.txt
+!fuzz/
+!include/
+!src/
+!test/
+!tool/
+**/.DS_Store
+fuzz/README.md

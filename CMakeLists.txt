@@ -88,6 +88,28 @@ if(UNIX)
   add_dependencies(check vapid)
 endif()
 
+set(ECE_LIBFUZZER_ARCHIVE "" CACHE FILEPATH "Path to the no-main version of libFuzzer")
+set(ECE_FUZZ_SOURCES
+  fuzz/fuzz.c
+  fuzz/headers.c
+  fuzz/base64url.c
+  fuzz/payload.c
+  fuzz/roundtrip.c)
+if(ECE_LIBFUZZER_ARCHIVE)
+  add_executable(ece-fuzz EXCLUDE_FROM_ALL ${ECE_FUZZ_SOURCES} ${ECE_SOURCES})
+  set_target_properties(ece-fuzz PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD ON)
+  target_include_directories(ece-fuzz PRIVATE include ${OPENSSL_INCLUDE_DIR})
+  target_link_libraries(ece-fuzz PRIVATE "${ECE_LIBFUZZER_ARCHIVE}" ${OPENSSL_LIBRARIES})
+  if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0")
+    target_compile_definitions(ece-fuzz PRIVATE OPENSSL_API_COMPAT=0x10100000L)
+  endif()
+  # Build with ASan and UBSan checks, and link their runtimes.
+  target_compile_options(ece-fuzz PRIVATE
+    -fsanitize=fuzzer-no-link,address,undefined
+    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  target_link_options(ece-fuzz PRIVATE --driver-mode=g++ -fsanitize=address,undefined)
+endif()
+
 if(MSVC)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /W4 /WX")
   target_compile_definitions(ece PUBLIC "_CRT_SECURE_NO_WARNINGS")
