@@ -50,12 +50,8 @@ jobs:
 
       - name: Configure
         env:
-          COVERAGE_ENABLED: ${{ matrix.coverage }}
-        run: |
-          if [[ "$COVERAGE_ENABLED" == 'true' ]]; then
-            export COVERAGE=1
-          fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+          EXTRA_CMAKE_ARGS: ${{ matrix.coverage && '-DCMAKE_C_FLAGS=--coverage' || '' }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" $EXTRA_CMAKE_ARGS
 
       - name: Run tests
         run: cmake --build build --target check --parallel

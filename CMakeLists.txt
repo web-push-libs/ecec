@@ -30,10 +30,6 @@ target_include_directories(ece
   PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(ece PRIVATE OpenSSL::Crypto)
-if(DEFINED ENV{COVERAGE})
-  target_compile_options(ece PUBLIC "-fprofile-arcs;-ftest-coverage")
-  target_link_libraries(ece PUBLIC --coverage)
-endif()
 
 # Optional command-line tools.
 add_executable(ece-decrypt EXCLUDE_FROM_ALL tool/decrypt.c)
