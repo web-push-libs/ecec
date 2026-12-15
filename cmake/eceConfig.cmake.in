@@ -1,0 +1,6 @@
+if("@ECE_LIBRARY_TYPE@" STREQUAL "STATIC_LIBRARY")
+  include(CMakeFindDependencyMacro)
+  find_dependency(OpenSSL 3.0 COMPONENTS Crypto)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/eceTargets.cmake")

@@ -31,6 +31,8 @@ target_include_directories(ece
   PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(ece PRIVATE OpenSSL::Crypto)
 
+include(cmake/Install.cmake)
+
 # Optional command-line tools.
 add_executable(ece-decrypt EXCLUDE_FROM_ALL tool/decrypt.c)
 target_link_libraries(ece-decrypt PRIVATE ece)
@@ -94,7 +96,7 @@ endif()
 
 if(MSVC)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /W4 /WX")
-  target_compile_definitions(ece PUBLIC "_CRT_SECURE_NO_WARNINGS")
+  target_compile_definitions(ece PUBLIC $<BUILD_INTERFACE:_CRT_SECURE_NO_WARNINGS>)
 else()
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -pedantic -Werror")
   if(${CMAKE_C_COMPILER_ID} MATCHES "(Apple)?Clang")
