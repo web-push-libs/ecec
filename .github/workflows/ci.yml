@@ -40,7 +40,7 @@ jobs:
         if: matrix.os == 'ubuntu'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends valgrind lcov
+          sudo apt-get install --yes --no-install-recommends libssl-dev pkg-config valgrind lcov
 
       - name: Find OpenSSL
         if: matrix.os == 'macos'
@@ -55,6 +55,13 @@ jobs:
 
       - name: Run tests
         run: cmake --build build --target check --parallel
+
+      - name: Test installed package
+        if: matrix.os == 'ubuntu' && matrix.build-type == 'Release'
+        run: |
+          ./test/install/check.sh static
+          ./test/install/check.sh shared
+          ./test/install/check.sh static-pkg-config
 
       - name: Run Valgrind
         if: matrix.os == 'ubuntu'
