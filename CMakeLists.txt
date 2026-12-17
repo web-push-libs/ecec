@@ -69,15 +69,12 @@ add_test(NAME ece-test COMMAND ece-test)
 add_custom_target(
   check
   COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG> --output-on-failure)
-add_dependencies(check ece-test)
-if(UNIX)
-  add_test(
-    NAME vapid-test
-    COMMAND
-      "${CMAKE_COMMAND}" "-DVAPID=$<TARGET_FILE:vapid>" -P
-      "${CMAKE_CURRENT_SOURCE_DIR}/test/vapid.cmake")
-  add_dependencies(check vapid)
-endif()
+add_test(
+  NAME vapid-test
+  COMMAND
+    "${CMAKE_COMMAND}" "-DVAPID=$<TARGET_FILE:vapid>" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/vapid.cmake")
+add_dependencies(check ece-test vapid)
 
 set(ECE_LIBFUZZER_ARCHIVE ""
     CACHE FILEPATH "Path to the no-main version of libFuzzer")

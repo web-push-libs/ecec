@@ -1,4 +1,3 @@
-#include <getopt.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -338,6 +337,25 @@ vapid_export_public_key(const EVP_PKEY* key) {
   return b64PubKey;
 }
 
+static bool
+vapid_parse_expiry(const char* str, uint32_t* exp) {
+  uint64_t value = 0;
+  for (; *str; str++) {
+    if (*str < '0' || *str > '9') {
+      return false;
+    }
+    value = value * 10 + (uint32_t) (*str - '0');
+    if (value > UINT32_MAX) {
+      return false;
+    }
+  }
+  if (!value) {
+    return false;
+  }
+  *exp = (uint32_t) value;
+  return true;
+}
+
 static void
 usage(void) {
   fprintf(stderr, "usage: vapid -a audience -e expiry -s subject [-k key]\n");
@@ -347,48 +365,59 @@ int
 main(int argc, char** argv) {
   bool ok = true;
 
-  char* aud = NULL;
+  const char* aud = NULL;
   uint32_t exp = 0;
-  char* sub = NULL;
+  const char* sub = NULL;
   EVP_PKEY* key = NULL;
 
   char* b64PrivKey = NULL;
   char* b64PubKey = NULL;
   char* token = NULL;
 
-  while (ok) {
-    int opt = getopt(argc, argv, "a:e:s:k:");
-    if (opt < 0) {
+  for (int i = 1; i < argc && ok; i++) {
+    const char* arg = argv[i];
+    if (arg[0] != '-' || !arg[1] || !strchr("aesk", arg[1])) {
+      usage();
+      ok = false;
       break;
     }
-    switch (opt) {
+
+    // Accept both `-kKEY` and `-k KEY`.
+    const char* value = arg + 2;
+    if (!*value) {
+      ++i;
+      if (i >= argc) {
+        usage();
+        ok = false;
+        break;
+      }
+      value = argv[i];
+    }
+
+    switch (arg[1]) {
     case 'a':
-      aud = optarg;
+      aud = value;
       break;
 
     case 'e':
-      ok = sscanf(optarg, "%" SCNu32, &exp) > 0;
+      ok = vapid_parse_expiry(value, &exp);
       if (!ok) {
         fprintf(stderr, "vapid: Invalid expiry\n");
       }
       break;
 
     case 's':
-      sub = optarg;
+      sub = value;
       break;
 
     case 'k':
       EVP_PKEY_free(key);
-      key = vapid_import_private_key(optarg);
+      key = vapid_import_private_key(value);
       if (!key) {
         fprintf(stderr, "vapid: Invalid EC private key\n");
         ok = false;
       }
       break;
-
-    default:
-      usage();
-      ok = false;
     }
   }
   if (!ok) {

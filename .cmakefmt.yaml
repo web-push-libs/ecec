@@ -1,11 +1,10 @@
 format:
   max_hanging_wrap_lines: 4
   max_rows_cmdline: 4
+  max_hanging_wrap_positional_args: 16
 
 per_command_overrides:
-  execute_process:
-    max_hanging_wrap_positional_args: 16
+  add_executable:
+    max_hanging_wrap_positional_args: 3
   set:
     max_hanging_wrap_positional_args: 2
-  expect_failure:
-    max_hanging_wrap_positional_args: 16
