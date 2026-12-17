@@ -10,23 +10,24 @@ include(GNUInstallDirs)
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
 set(ECE_SOURCES
-  src/base64url.c
-  src/encrypt.c
-  src/decrypt.c
-  src/keys.c
-  src/params.c
-  src/trailer.c)
+    src/base64url.c
+    src/encrypt.c
+    src/decrypt.c
+    src/keys.c
+    src/params.c
+    src/trailer.c)
 add_library(ece ${ECE_SOURCES})
 # Let downstream shared libraries link the static archive by default.
 if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
   set_property(TARGET ece PROPERTY POSITION_INDEPENDENT_CODE ON)
 endif()
 # Bump `SOVERSION` only for ABI-incompatible changes to the shared library.
-set_target_properties(ece PROPERTIES
-  VERSION "${PROJECT_VERSION}"
-  SOVERSION 0
-  WINDOWS_EXPORT_ALL_SYMBOLS ON)
-target_include_directories(ece
+set_target_properties(
+  ece
+  PROPERTIES
+    VERSION "${PROJECT_VERSION}" SOVERSION 0 WINDOWS_EXPORT_ALL_SYMBOLS ON)
+target_include_directories(
+  ece
   PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(ece PRIVATE OpenSSL::Crypto)
@@ -43,57 +44,72 @@ target_link_libraries(ece-keygen PRIVATE ece)
 add_executable(vapid EXCLUDE_FROM_ALL tool/vapid.c)
 target_include_directories(vapid PRIVATE src)
 target_link_libraries(vapid PRIVATE ece OpenSSL::Crypto)
-target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L) # For `ECDSA_do_sign`.
+target_compile_definitions(vapid PRIVATE OPENSSL_API_COMPAT=0x10100000L) # For
+                                                                         # `ECDSA_do_sign`.
 
 # Tests.
 enable_testing()
-add_executable(ece-test EXCLUDE_FROM_ALL
-  test/decrypt/aes128gcm.c
-  test/decrypt/aesgcm.c
-  test/encrypt/aes128gcm.c
-  test/encrypt/aesgcm.c
-  test/length/aes128gcm.c
-  test/length/aesgcm.c
-  test/base64url.c
-  test/e2e.c
-  test/keys.c
-  test/params.c
-  test/test.c)
+add_executable(
+  ece-test
+  EXCLUDE_FROM_ALL
+    test/decrypt/aes128gcm.c
+    test/decrypt/aesgcm.c
+    test/encrypt/aes128gcm.c
+    test/encrypt/aesgcm.c
+    test/length/aes128gcm.c
+    test/length/aesgcm.c
+    test/base64url.c
+    test/e2e.c
+    test/keys.c
+    test/params.c
+    test/test.c)
 target_include_directories(ece-test PRIVATE test)
 target_link_libraries(ece-test PRIVATE ece)
 add_test(NAME ece-test COMMAND ece-test)
-add_custom_target(check COMMAND ${CMAKE_CTEST_COMMAND}
-  -C $<CONFIG> --output-on-failure)
+add_custom_target(
+  check
+  COMMAND ${CMAKE_CTEST_COMMAND} -C $<CONFIG> --output-on-failure)
 add_dependencies(check ece-test)
 if(UNIX)
-  add_test(NAME vapid-test COMMAND "${CMAKE_COMMAND}"
-    "-DVAPID=$<TARGET_FILE:vapid>"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/test/vapid.cmake")
+  add_test(
+    NAME vapid-test
+    COMMAND
+      "${CMAKE_COMMAND}" "-DVAPID=$<TARGET_FILE:vapid>" -P
+      "${CMAKE_CURRENT_SOURCE_DIR}/test/vapid.cmake")
   add_dependencies(check vapid)
 endif()
 
-set(ECE_LIBFUZZER_ARCHIVE "" CACHE FILEPATH "Path to the no-main version of libFuzzer")
+set(ECE_LIBFUZZER_ARCHIVE ""
+    CACHE FILEPATH "Path to the no-main version of libFuzzer")
 set(ECE_FUZZ_SOURCES
-  fuzz/fuzz.c
-  fuzz/headers.c
-  fuzz/base64url.c
-  fuzz/payload.c
-  fuzz/roundtrip.c)
+    fuzz/fuzz.c
+    fuzz/headers.c
+    fuzz/base64url.c
+    fuzz/payload.c
+    fuzz/roundtrip.c)
 if(ECE_LIBFUZZER_ARCHIVE)
   add_executable(ece-fuzz EXCLUDE_FROM_ALL ${ECE_FUZZ_SOURCES} ${ECE_SOURCES})
   set_target_properties(ece-fuzz PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD ON)
   target_include_directories(ece-fuzz PRIVATE include ${OPENSSL_INCLUDE_DIR})
-  target_link_libraries(ece-fuzz PRIVATE "${ECE_LIBFUZZER_ARCHIVE}" ${OPENSSL_LIBRARIES})
+  target_link_libraries(
+    ece-fuzz
+    PRIVATE "${ECE_LIBFUZZER_ARCHIVE}" ${OPENSSL_LIBRARIES})
   # Build with ASan and UBSan checks, and link their runtimes.
-  target_compile_options(ece-fuzz PRIVATE
-    -fsanitize=fuzzer-no-link,address,undefined
-    -fno-sanitize-recover=all -fno-omit-frame-pointer)
-  target_link_options(ece-fuzz PRIVATE --driver-mode=g++ -fsanitize=address,undefined)
+  target_compile_options(
+    ece-fuzz
+    PRIVATE
+      -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all
+      -fno-omit-frame-pointer)
+  target_link_options(
+    ece-fuzz
+    PRIVATE --driver-mode=g++ -fsanitize=address,undefined)
 endif()
 
 if(MSVC)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /W4 /WX")
-  target_compile_definitions(ece PUBLIC $<BUILD_INTERFACE:_CRT_SECURE_NO_WARNINGS>)
+  target_compile_definitions(
+    ece
+    PUBLIC $<BUILD_INTERFACE:_CRT_SECURE_NO_WARNINGS>)
 else()
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -pedantic -Werror")
   if(${CMAKE_C_COMPILER_ID} MATCHES "(Apple)?Clang")

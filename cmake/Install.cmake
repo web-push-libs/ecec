@@ -11,19 +11,21 @@ install(EXPORT eceTargets NAMESPACE ece:: DESTINATION "${ECE_CMAKE_DIR}")
 # accompanying `eceTargets.cmake`.
 set(ECE_PACKAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/package")
 get_target_property(ECE_LIBRARY_TYPE ece TYPE)
-configure_file(cmake/eceConfig.cmake.in
-  "${ECE_PACKAGE_DIR}/eceConfig.cmake" @ONLY)
+configure_file(
+  cmake/eceConfig.cmake.in "${ECE_PACKAGE_DIR}/eceConfig.cmake"
+  @ONLY)
 write_basic_package_version_file(
   "${ECE_PACKAGE_DIR}/eceConfigVersion.cmake"
   COMPATIBILITY SameMajorVersion)
-install(FILES
-  "${ECE_PACKAGE_DIR}/eceConfig.cmake"
+install(
+  FILES "${ECE_PACKAGE_DIR}/eceConfig.cmake"
   "${ECE_PACKAGE_DIR}/eceConfigVersion.cmake"
   DESTINATION "${ECE_CMAKE_DIR}")
 
 # Derive the install prefix relative to pkg-config's `${pcfiledir}`
 # so that `ece.pc` stays relocatable with `cmake --install --prefix`.
-cmake_path(RELATIVE_PATH CMAKE_INSTALL_PREFIX
+cmake_path(
+  RELATIVE_PATH CMAKE_INSTALL_PREFIX
   BASE_DIRECTORY "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig"
   OUTPUT_VARIABLE ECE_PC_PREFIX)
 foreach(dir LIBDIR INCLUDEDIR)
@@ -46,12 +48,15 @@ endif()
 # `${...}` references. Evaluate generator expressions per configuration.
 configure_file(cmake/ece.pc.in ece.pc.gen @ONLY)
 set(ECE_PC_FILE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/ece.pc")
-file(GENERATE OUTPUT "${ECE_PC_FILE}"
+file(
+  GENERATE
+  OUTPUT "${ECE_PC_FILE}"
   INPUT "${CMAKE_CURRENT_BINARY_DIR}/ece.pc.gen")
 
 # Match the package name to the linker name, so that builds with
 # different postfixes (e.g., `ece` and `eced`) can share
 # the same install prefix.
-install(FILES "${ECE_PC_FILE}"
+install(
+  FILES "${ECE_PC_FILE}"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
   RENAME "$<TARGET_LINKER_FILE_BASE_NAME:ece>.pc")
