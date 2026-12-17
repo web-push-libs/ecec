@@ -11,12 +11,15 @@ set(expected_claims
 )
 
 function(expect_token case_name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg ""
+  cmake_parse_arguments(PARSE_ARGV 1 arg "ATTACHED"
                         "PRIVATE_KEY_VARIABLE;PUBLIC_KEY_VARIABLE" "")
+  if(arg_ATTACHED)
+    set(claims "-a${audience}" "-e${expiry}" "-s${subject}")
+  else()
+    set(claims -a "${audience}" -e "${expiry}" -s "${subject}")
+  endif()
   execute_process(
-    COMMAND
-      "${VAPID}" -a "${audience}" -e "${expiry}" -s "${subject}"
-      ${arg_UNPARSED_ARGUMENTS}
+    COMMAND "${VAPID}" ${claims} ${arg_UNPARSED_ARGUMENTS}
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE error)
@@ -100,6 +103,11 @@ set(public_key
 )
 expect_import("the known key" "${private_key}" "${public_key}")
 
+expect_token("attached values" ATTACHED "-k${private_key}")
+expect_token("a repeated option" -e 1 -e "${expiry}" -k "${private_key}")
+expect_token("a key starting with a dash" -k
+             "-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+
 # Generate a key pair and check that re-importing it gives the same public key.
 expect_token("a generated key" PRIVATE_KEY_VARIABLE generated_private_key
              PUBLIC_KEY_VARIABLE generated_public_key)
@@ -107,18 +115,33 @@ expect_import("the generated key" "${generated_private_key}"
               "${generated_public_key}")
 
 # Various combinations of bad arguments.
-expect_failure("a padded key" -a "${audience}" -e "${expiry}" -s "${subject}" -k
-               "${private_key}=")
-expect_failure("a 31-byte key" -a "${audience}" -e "${expiry}" -s "${subject}"
-               -k AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ)
-expect_failure("a 33-byte key" -a "${audience}" -e "${expiry}" -s "${subject}"
-               -k AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB)
-expect_failure("the zero scalar" -a "${audience}" -e "${expiry}" -s "${subject}"
-               -k AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)
-expect_failure("an out-of-range scalar" -a "${audience}" -e "${expiry}" -s
-               "${subject}" -k __________________________________________8)
+set(valid_args -a "${audience}" -e "${expiry}" -s "${subject}")
+expect_failure("a padded key" ${valid_args} -k "${private_key}=")
+expect_failure("a 31-byte key" ${valid_args} -k
+               AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ)
+expect_failure("a 33-byte key" ${valid_args} -k
+               AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB)
+expect_failure("the zero scalar" ${valid_args} -k
+               AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)
+expect_failure("an out-of-range scalar" ${valid_args} -k
+               __________________________________________8)
+expect_failure("an unknown option" ${valid_args} -x value)
+expect_failure("a missing option value" ${valid_args} -k)
+expect_failure("a positional argument" ${valid_args} extra)
+expect_failure("a standalone double dash" ${valid_args} --)
+
 expect_failure("a missing audience" -e "${expiry}" -s "${subject}")
 expect_failure("a missing expiry" -a "${audience}" -s "${subject}")
 expect_failure("a missing subject" -a "${audience}" -e "${expiry}")
-expect_failure("a non-numeric expiry" -a "${audience}" -e invalid -s
-               "${subject}")
+
+foreach(invalid_expiry IN ITEMS invalid 0 -1 +1 " 1" "1 " 123abc 4294967296
+        18446744073709551617)
+  expect_failure("invalid expiry '${invalid_expiry}'" -a "${audience}" -s
+                 "${subject}" -e "${invalid_expiry}")
+endforeach()
+
+set(expiry 4294967295)
+set(expected_claims
+    "eyJhdWQiOiJodHRwczovL2V4YW1wbGUuY29tIiwiZXhwIjo0Mjk0OTY3Mjk1LCJzdWIiOiJtYWlsdG86cHVzaEBleGFtcGxlLmNvbSJ9"
+)
+expect_token("the maximum expiry" -k "${private_key}")
