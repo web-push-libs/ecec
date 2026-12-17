@@ -6,6 +6,23 @@ permissions:
   contents: read
 
 jobs:
+  format:
+    name: Formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install formatters
+        run: python3 -m pip install cmakefmt==2.4.0 clang-format==18.1.8
+
+      - name: Check CMake formatting
+        run: cmakefmt --check .
+
+      - name: Check C formatting
+        run: git ls-files -z '*.c' '*.h' | xargs -0 clang-format --dry-run --Werror
+
   unix:
     name: ${{ matrix.os }} / ${{ matrix.compiler }} / ${{ matrix.build-type }}
     runs-on: ${{ matrix.os }}-latest
