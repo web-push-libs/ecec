@@ -59,9 +59,8 @@ jobs:
       - name: Test installed package
         if: matrix.os == 'ubuntu' && matrix.build-type == 'Release'
         run: |
-          ./test/install/check.sh static
-          ./test/install/check.sh shared
-          ./test/install/check.sh static-pkg-config
+          cmake -DTEST_PKG_CONFIG=ON -P test/install/check.cmake
+          cmake -DTEST_PKG_CONFIG=ON -DBUILD_SHARED_LIBS=ON -P test/install/check.cmake
 
       - name: Run Valgrind
         if: matrix.os == 'ubuntu'
@@ -122,10 +121,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Find OpenSSL
+        run: |
+          "OPENSSL_ROOT_DIR=$env:ProgramFiles\OpenSSL" >> $env:GITHUB_ENV
+          "$env:ProgramFiles\OpenSSL\bin" >> $env:GITHUB_PATH
+
       - name: Configure
-        run: cmake -S . -B build -A x64 "-DOPENSSL_ROOT_DIR=$env:ProgramFiles\OpenSSL"
+        run: cmake -S . -B build
 
       - name: Run tests
+        run: cmake --build build --config $env:BUILD_TYPE --target check --parallel
+
+      - name: Test installed package
+        if: matrix.build-type == 'Release'
         run: |
-          $env:Path = "$env:ProgramFiles\OpenSSL\bin;$env:Path"
-          cmake --build build --config $env:BUILD_TYPE --target check --parallel
+          cmake -P test/install/check.cmake
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -DBUILD_SHARED_LIBS=ON -P test/install/check.cmake
